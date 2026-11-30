@@ -102,6 +102,7 @@ type resourcePolicyModel struct {
 	Labels                types.Set     `tfsdk:"labels"`
 	Enabled               types.Bool    `tfsdk:"enabled"`
 	Enforcement           types.String  `tfsdk:"enforcement"`
+	ExactOperationMatch   types.Bool    `tfsdk:"exact_operation_match"`
 	Severity              types.String  `tfsdk:"severity"`
 	AcknowledgeBroadScope types.Bool    `tfsdk:"acknowledge_broad_scope"`
 	Users                 types.Set     `tfsdk:"users"`
@@ -170,7 +171,7 @@ func (r *regoPolicyResource) readModel(ctx context.Context, source terraformMode
 		diagnostics := source.Get(ctx, &model)
 		*out = regoPolicyModel{
 			ID: model.ID, Name: model.Name, Description: model.Description, Rationale: model.Rationale, UseCases: model.UseCases, ComplianceFrameworks: model.ComplianceFrameworks, Labels: model.Labels,
-			Enabled: model.Enabled, Enforcement: model.Enforcement, Severity: model.Severity, AcknowledgeBroadScope: model.AcknowledgeBroadScope, Users: model.Users, Groups: model.Groups, UserDirectoryIDs: model.UserDirectoryIDs, GroupDirectoryIDs: model.GroupDirectoryIDs,
+			Enabled: model.Enabled, Enforcement: model.Enforcement, ExactOperationMatch: model.ExactOperationMatch, Severity: model.Severity, AcknowledgeBroadScope: model.AcknowledgeBroadScope, Users: model.Users, Groups: model.Groups, UserDirectoryIDs: model.UserDirectoryIDs, GroupDirectoryIDs: model.GroupDirectoryIDs,
 			Devices: model.Devices, ServiceAccounts: model.ServiceAccounts, Resources: model.Resources, Action: model.Action, DataTarget: model.DataTarget, Message: model.Message, ApprovalMode: model.ApprovalMode,
 			RedactionReplacement: model.RedactionReplacement, RedactionStrategy: model.RedactionStrategy, RedactionPaths: model.RedactionPaths, RedactionKeepStart: model.RedactionKeepStart, RedactionKeepEnd: model.RedactionKeepEnd, RedactionMask: model.RedactionMask, RedactionSaltRef: model.RedactionSaltRef, RedactionFakeSubtype: model.RedactionFakeSubtype, RedactionApplyTo: model.RedactionApplyTo, RedactionPattern: model.RedactionPattern,
 			FilterCollectionPath: model.FilterCollectionPath, FilterPath: model.FilterPath, FilterOperator: model.FilterOperator, FilterValue: model.FilterValue, FilterOnUnavailable: model.FilterOnUnavailable, Module: model.Module, Conditions: model.Conditions, Except: model.Except, Exceptions: model.Exceptions,
@@ -204,7 +205,7 @@ func (r *regoPolicyResource) stateModel(model regoPolicyModel) any {
 	case "resource":
 		return resourcePolicyModel{
 			ID: model.ID, Name: model.Name, Description: model.Description, Rationale: model.Rationale, UseCases: model.UseCases, ComplianceFrameworks: model.ComplianceFrameworks, Labels: model.Labels,
-			Enabled: model.Enabled, Enforcement: model.Enforcement, Severity: model.Severity, AcknowledgeBroadScope: model.AcknowledgeBroadScope, Users: model.Users, Groups: model.Groups, UserDirectoryIDs: model.UserDirectoryIDs, GroupDirectoryIDs: model.GroupDirectoryIDs,
+			Enabled: model.Enabled, Enforcement: model.Enforcement, ExactOperationMatch: model.ExactOperationMatch, Severity: model.Severity, AcknowledgeBroadScope: model.AcknowledgeBroadScope, Users: model.Users, Groups: model.Groups, UserDirectoryIDs: model.UserDirectoryIDs, GroupDirectoryIDs: model.GroupDirectoryIDs,
 			Devices: model.Devices, ServiceAccounts: model.ServiceAccounts, Resources: model.Resources, Action: model.Action, DataTarget: model.DataTarget, Message: model.Message, ApprovalMode: model.ApprovalMode,
 			RedactionReplacement: model.RedactionReplacement, RedactionStrategy: model.RedactionStrategy, RedactionPaths: model.RedactionPaths, RedactionKeepStart: model.RedactionKeepStart, RedactionKeepEnd: model.RedactionKeepEnd, RedactionMask: model.RedactionMask, RedactionSaltRef: model.RedactionSaltRef, RedactionFakeSubtype: model.RedactionFakeSubtype, RedactionApplyTo: model.RedactionApplyTo, RedactionPattern: model.RedactionPattern,
 			FilterCollectionPath: model.FilterCollectionPath, FilterPath: model.FilterPath, FilterOperator: model.FilterOperator, FilterValue: model.FilterValue, FilterOnUnavailable: model.FilterOnUnavailable, Module: model.Module, Conditions: model.Conditions, Except: model.Except, Exceptions: model.Exceptions,

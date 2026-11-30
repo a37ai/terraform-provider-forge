@@ -53,6 +53,9 @@ scope is intentionally separate from policy management.
 - `forge_mcp_acl` and `forge_skill_acl` manage readable registry ACLs.
 - `forge_mcp_server_client_networks` manages allowed client networks for an
   existing MCP Registry server.
+- `forge_mcp_registry_settings` sets the organization default for changed MCP
+  tool definitions (`hold` or `notify`), and
+  `forge_mcp_server_tool_change_mode` overrides it for one server.
 - `forge_llm_gateway_access_profile` atomically manages model patterns,
   allowed client networks, and provider routes. Caller assignment is intentionally separate: after apply,
   create a gateway key in **LLM Gateway → Gateway keys** and select the profile.

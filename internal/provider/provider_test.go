@@ -40,6 +40,8 @@ func TestProviderRegistersGatewayIdentityResources(t *testing.T) {
 		"forge_llm_gateway_service_account",
 		"forge_llm_gateway_managed_access_override",
 		"forge_device_gateway_identity_assignment",
+		"forge_mcp_registry_settings",
+		"forge_mcp_server_tool_change_mode",
 	} {
 		if !got[name] {
 			t.Errorf("resource %s is not registered", name)
