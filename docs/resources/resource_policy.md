@@ -96,6 +96,7 @@ redaction, filtering, or approval settings in typed Terraform attributes.
 - `devices` (Set of String)
 - `enabled` (Boolean) (default: `true`)
 - `enforcement` (String) `enforce` applies matching outcomes; `monitor` records what would have happened while allowing traffic. (default: `enforce`)
+- `exact_operation_match` (Boolean) Match only the operation the client names. When false, the policy also matches operations with the same effect under another name, such as TRUNCATE for DELETE, an HTTP method override, or a path the destination normalizes. (default: `false`)
 - `except` (Dynamic) One anonymous exception. Prefer `exceptions` for named, reasoned, and optionally expiring exceptions.
 - `exceptions` (Dynamic) Named scoped exceptions with an ID, reason, optional expiration, and Resource conditions.
 - `group_directory_ids` (Map of String) Optional map from a configured group name to a Forge directory ID, used only to disambiguate duplicate exact matches.

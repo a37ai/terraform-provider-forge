@@ -45,6 +45,7 @@ type regoPolicyModel struct {
 	Labels                types.Set     `tfsdk:"labels"`
 	Enabled               types.Bool    `tfsdk:"enabled"`
 	Enforcement           types.String  `tfsdk:"enforcement"`
+	ExactOperationMatch   types.Bool    `tfsdk:"exact_operation_match"`
 	Severity              types.String  `tfsdk:"severity"`
 	AcknowledgeBroadScope types.Bool    `tfsdk:"acknowledge_broad_scope"`
 	EnforcementSurfaces   types.Set     `tfsdk:"enforcement_surfaces"`
@@ -189,6 +190,7 @@ func (r *regoPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 		attrs["enforcement"] = schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("enforce"), Validators: []validator.String{stringvalidator.OneOf(canonicalResourceEnforcement...)}, Description: "Enforce matching outcomes, or monitor what would have happened while allowing Resource traffic."}
 		attrs["severity"] = schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("medium"), Validators: []validator.String{stringvalidator.OneOf(canonicalAccessSeverities...)}}
 		attrs["acknowledge_broad_scope"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false), Description: "Required before enabling a broad disruptive Resource policy."}
+		attrs["exact_operation_match"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false), Description: "Match only the operation the client names. When false (the default), the policy also matches operations with the same effect under another name, such as TRUNCATE for DELETE, an HTTP method override, or a path the destination normalizes."}
 		attrs["service_accounts"] = schema.SetAttribute{Optional: true, Computed: true, Default: setdefault.StaticValue(types.SetValueMust(types.StringType, nil)), ElementType: types.StringType, Validators: []validator.Set{setvalidator.SizeAtMost(256)}, Description: "Service account IDs governed by this Resource policy."}
 		attrs["devices"] = schema.SetAttribute{Optional: true, Computed: true, Default: setdefault.StaticValue(types.SetValueMust(types.StringType, nil)), ElementType: types.StringType, Validators: []validator.Set{setvalidator.SizeAtMost(256)}}
 		attrs["resources"] = schema.SetAttribute{Optional: true, Computed: true, Default: setdefault.StaticValue(types.SetValueMust(types.StringType, nil)), ElementType: types.StringType, Validators: []validator.Set{setvalidator.SizeAtMost(256)}, Description: "Stable Forge Resource IDs governed by this Resource policy."}
@@ -334,7 +336,7 @@ func (r *regoPolicyResource) flatten(ctx context.Context, item policyAPIItem, m 
 	m.FilterValue, m.FilterOnUnavailable = types.DynamicNull(), types.StringNull()
 	m.RemediationAction, m.RemediationTarget = types.StringNull(), types.StringNull()
 	m.Enforcement, m.Severity, m.ApprovalMode = types.StringNull(), types.StringNull(), types.StringNull()
-	m.AcknowledgeBroadScope = types.BoolNull()
+	m.AcknowledgeBroadScope, m.ExactOperationMatch = types.BoolNull(), types.BoolNull()
 	m.EnforcementSurfaces = types.SetNull(types.StringType)
 	m.Runtime, m.Notification, m.Remediation = types.DynamicNull(), types.DynamicNull(), types.DynamicNull()
 	m.Rationale = optionalString(definition["rationale"])
@@ -398,6 +400,7 @@ func (r *regoPolicyResource) flatten(ctx context.Context, item policyAPIItem, m 
 		m.EnforcedBy = setStringStateDefaultEmpty(ctx, selected(selectors, definition, "enforcedBy"), diagnostics)
 	case "resource":
 		m.Enforcement = types.StringValue(firstNonEmptyTerraformString(stringFrom(definition["enforcement"]), "enforce"))
+		m.ExactOperationMatch = types.BoolValue(boolFrom(definition["exactOperationMatch"]))
 		m.Severity = types.StringValue(firstNonEmptyTerraformString(stringFrom(definition["severity"]), "medium"))
 		m.AcknowledgeBroadScope = types.BoolValue(boolFrom(definition["acknowledgeBroadScope"]))
 		m.Devices = setStringStateDefaultEmpty(ctx, selected(scopeSelectors, scope, "devices"), diagnostics)
@@ -630,6 +633,9 @@ func (r *regoPolicyResource) buildMutation(ctx context.Context, m regoPolicyMode
 		scope["serviceAccounts"] = serviceAccounts
 		scope["resources"] = toStrings(m.Resources)
 		definition["enforcement"] = firstNonEmptyTerraformString(m.Enforcement.ValueString(), "enforce")
+		if m.ExactOperationMatch.ValueBool() {
+			definition["exactOperationMatch"] = true
+		}
 		definition["severity"] = firstNonEmptyTerraformString(m.Severity.ValueString(), "medium")
 		definition["acknowledgeBroadScope"] = m.AcknowledgeBroadScope.ValueBool()
 		if !m.DataTarget.IsNull() {
