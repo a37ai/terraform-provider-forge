@@ -260,7 +260,13 @@ func validateTypedPredicate(node map[string]any, family string, customFieldTypes
 	if valueType == "" && family == "content" {
 		valueType = customFieldTypes[field]
 	}
-	if !stringSetOf(canonicalOperatorsByFieldType[valueType])[op] {
+	if stringSetOf(canonicalHostConditionOperators)[op] {
+		hostField := stringSetOf(canonicalHostConditionFields[family])[field] ||
+			family == "content" && fieldTypes[field] == "" && customFieldTypes[field] == "string"
+		if !hostField {
+			return fmt.Errorf("%s.op %q is not valid for %s field %q", path, op, valueType, field)
+		}
+	} else if !stringSetOf(canonicalOperatorsByFieldType[valueType])[op] {
 		return fmt.Errorf("%s.op %q is not valid for %s field %q", path, op, valueType, field)
 	}
 	_, hasValue := node["value"]
@@ -311,7 +317,8 @@ func validateTypedFieldValueOption(fieldOptions map[string][]string, field, op s
 }
 
 func validateTypedConditionValue(value any, valueType, op, path string) error {
-	if op == "in" || op == "not_in" || op == "contains_any" || op == "contains_all" {
+	_, isHostTuple := value.([]any)
+	if op == "in" || op == "not_in" || op == "contains_any" || op == "contains_all" || isHostTuple && stringSetOf(canonicalHostConditionOperators)[op] {
 		items, ok := value.([]any)
 		if !ok || len(items) == 0 {
 			return fmt.Errorf("%s must be a non-empty tuple for %s", path, op)

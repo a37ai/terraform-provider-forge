@@ -21,7 +21,7 @@ var canonicalAccessApprovalModes = []string{"admin_approval", "self_serve"}
 
 var canonicalContentEvaluationPoints = []string{"prompt", "pre_tool", "post_tool"}
 
-var canonicalConditionOperators = []string{"eq", "neq", "in", "not_in", "contains", "contains_any", "contains_all", "starts_with", "ends_with", "matches", "gt", "gte", "lt", "lte", "exists"}
+var canonicalConditionOperators = []string{"eq", "neq", "in", "not_in", "contains", "contains_any", "contains_all", "starts_with", "ends_with", "matches", "host_eq", "host_in_domain", "gt", "gte", "lt", "lte", "exists"}
 
 var canonicalCountOperators = []string{"eq", "gt", "gte", "lt", "lte"}
 
@@ -167,6 +167,10 @@ var canonicalOperatorsByFieldType = map[string][]string{"boolean": {"eq", "neq",
 	"object":     {"exists"},
 	"string":     {"eq", "neq", "in", "not_in", "contains", "starts_with", "ends_with", "matches", "exists"},
 	"string_set": {"eq", "neq", "contains", "contains_any", "contains_all", "exists"}}
+var canonicalHostConditionOperators = []string{"host_eq", "host_in_domain"}
+var canonicalHostConditionFields = map[string][]string{"access": {"destination.domain"},
+	"content":  {"tool.input.url", "mcp.remote_url"},
+	"resource": {"destination.domain"}}
 
 const canonicalConditionDurationPattern = "^[1-9][0-9]*(s|m|h|d)$"
 const canonicalConditionMaxChildren = 64

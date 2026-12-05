@@ -351,3 +351,22 @@ func FuzzTypedConditionsNeverPanic(f *testing.F) {
 		}
 	})
 }
+
+func TestTypedConditionsAcceptHostOperatorsOnDestinationFields(t *testing.T) {
+	for _, test := range []struct {
+		family string
+		node   map[string]any
+		ok     bool
+	}{
+		{"content", map[string]any{"field": "tool.input.url", "op": "host_in_domain", "value": "example.com"}, true},
+		{"content", map[string]any{"field": "mcp.remote_url", "op": "host_eq", "value": []any{"a.example.com", "b.example.com"}}, true},
+		{"access", map[string]any{"field": "destination.domain", "op": "host_in_domain", "value": "openai.com"}, true},
+		{"content", map[string]any{"field": "request.prompt", "op": "host_in_domain", "value": "example.com"}, false},
+		{"access", map[string]any{"field": "process.name", "op": "host_eq", "value": "example.com"}, false},
+	} {
+		err := validateTypedPredicate(test.node, test.family, nil, "conditions")
+		if (err == nil) != test.ok {
+			t.Errorf("%s %v: err = %v, want ok=%v", test.family, test.node, err, test.ok)
+		}
+	}
+}
