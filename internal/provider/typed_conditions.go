@@ -242,7 +242,7 @@ func policyConditionCatalog(family string) ([]string, map[string]string, map[str
 
 func validateTypedPredicate(node map[string]any, family string, customFieldTypes map[string]string, path string) error {
 	if !(exactKeys(node, "field", "op") || exactKeys(node, "field", "op", "value")) {
-		return fmt.Errorf("%s predicate requires field, op, and value except for exists", path)
+		return fmt.Errorf("%s predicate requires field and op, with value where applicable", path)
 	}
 	field, fieldOK := node["field"].(string)
 	op, opOK := node["op"].(string)
@@ -255,6 +255,15 @@ func validateTypedPredicate(node map[string]any, family string, customFieldTypes
 	}
 	if !stringSetOf(canonicalConditionOperators)[op] {
 		return fmt.Errorf("%s.op %q is not supported", path, op)
+	}
+	if op == "has_payment_card" {
+		if family != "content" || !stringSetOf(canonicalPaymentCardConditionFields)[field] {
+			return fmt.Errorf("%s.op %q is not valid for %s field %q", path, op, family, field)
+		}
+		if _, supplied := node["value"]; supplied {
+			return fmt.Errorf("%s with %s must omit value", path, op)
+		}
+		return nil
 	}
 	valueType := fieldTypes[field]
 	if valueType == "" && family == "content" {

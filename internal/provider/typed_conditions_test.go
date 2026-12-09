@@ -370,3 +370,30 @@ func TestTypedConditionsAcceptHostOperatorsOnDestinationFields(t *testing.T) {
 		}
 	}
 }
+
+func TestTypedConditionsPaymentCard(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		family  string
+		field   string
+		value   any
+		allowed bool
+	}{
+		{"prompt", "content", "request.prompt", nil, true},
+		{"tool input", "content", "tool.input", nil, true},
+		{"tool result", "content", "tool.result", nil, true},
+		{"unexpected value", "content", "request.prompt", "customer data", false},
+		{"unsupported field", "content", "event.summary", nil, false},
+		{"unsupported family", "access", "destination.domain", nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			condition := map[string]any{"field": tt.field, "op": "has_payment_card"}
+			if tt.value != nil {
+				condition["value"] = tt.value
+			}
+			if err := validateTypedPredicate(condition, tt.family, nil, "conditions"); (err == nil) != tt.allowed {
+				t.Fatalf("allowed = %t, validation returned %v", tt.allowed, err)
+			}
+		})
+	}
+}
