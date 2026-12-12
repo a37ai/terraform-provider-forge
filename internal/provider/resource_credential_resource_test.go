@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -22,7 +23,7 @@ func TestResourceSchemaExposesOnlyImplementedProtocolsAndSafeDefaults(t *testing
 	if len(protocol.Validators) != 1 {
 		t.Fatalf("protocol validators=%d, want one closed enum", len(protocol.Validators))
 	}
-	for _, value := range []string{"http", "postgres", "mysql", "redis"} {
+	for _, value := range []string{"http", "kubernetes", "postgres", "mysql", "redis", "mongodb", "ssh", "aws", "gcp"} {
 		var validation validator.StringResponse
 		protocol.Validators[0].ValidateString(context.Background(), validator.StringRequest{ConfigValue: types.StringValue(value)}, &validation)
 		if validation.Diagnostics.HasError() {
@@ -48,7 +49,7 @@ func TestResourceSchemaExposesOnlyImplementedProtocolsAndSafeDefaults(t *testing
 	payload := resourceProxyPayload(model)
 	if !reflect.DeepEqual(payload, map[string]any{
 		"name": "Production API", "protocol": "http", "upstreamHost": "api.example.com", "upstreamPort": int64(443),
-		"upstreamTls": true, "upstreamCaPem": "-----BEGIN CERTIFICATE-----\npublic-ca\n-----END CERTIFICATE-----", "enabled": true, "transparentRouting": false,
+		"upstreamTls": true, "upstreamCaPem": "-----BEGIN CERTIFICATE-----\npublic-ca\n-----END CERTIFICATE-----", "upstreamServerName": "", "enabled": true, "transparentRouting": false,
 		"gatewayId": nil,
 	}) {
 		t.Fatalf("resource payload=%#v", payload)
@@ -112,7 +113,7 @@ func TestResourceCredentialPayloadOmitsSecretExceptDuringCreateOrRotation(t *tes
 	model := resourceCredentialModel{
 		Name: types.StringValue("Application account"), Kind: types.StringValue("username_password"),
 		Username: types.StringValue("forge_app"), HeaderName: types.StringNull(), Default: types.BoolValue(true),
-		Users: stringSet("usr_2", "usr_1"), Groups: emptySet(), ServiceAccounts: emptySet(),
+		Users: stringSet("usr_2", "usr_1"), Groups: emptySet(), ServiceAccounts: emptySet(), AgentIdentities: emptySet(),
 	}
 	var diagnostics diag.Diagnostics
 	withoutSecret := resourceCredentialPayload(context.Background(), model, "", &diagnostics)
@@ -137,7 +138,7 @@ func TestResourceCredentialPayloadUsesGatewayAWSIdentityWithoutSecret(t *testing
 		Name: types.StringValue("RDS IAM access"), Kind: types.StringValue("aws_rds_iam"),
 		Username: types.StringValue("forge_app"), AWSRegion: types.StringValue("us-west-2"),
 		AWSRoleARN: types.StringValue("arn:aws:iam::123456789012:role/forge-database"), Default: types.BoolValue(true),
-		Users: emptySet(), Groups: emptySet(), ServiceAccounts: emptySet(),
+		Users: emptySet(), Groups: emptySet(), ServiceAccounts: emptySet(), AgentIdentities: emptySet(),
 	}
 	var diagnostics diag.Diagnostics
 	payload := resourceCredentialPayload(context.Background(), model, "", &diagnostics)
@@ -158,7 +159,7 @@ func TestResourceCredentialPayloadUsesOAuthClientCredentials(t *testing.T) {
 		Name: types.StringValue("API temporary access"), Kind: types.StringValue("oauth2_client_credentials"),
 		OAuthTokenEndpoint: types.StringValue("https://identity.example.com/oauth/token"), OAuthClientID: types.StringValue("agent-client"),
 		OAuthScopes: stringSet("write", "read"), OAuthAudience: types.StringValue("https://api.example.com"), Default: types.BoolValue(true),
-		Users: emptySet(), Groups: emptySet(), ServiceAccounts: stringSet("svc_1"),
+		Users: emptySet(), Groups: emptySet(), ServiceAccounts: stringSet("svc_1"), AgentIdentities: stringSet("agent_1"),
 	}
 	var diagnostics diag.Diagnostics
 	payload := resourceCredentialPayload(context.Background(), model, "client-secret", &diagnostics)
@@ -167,6 +168,9 @@ func TestResourceCredentialPayloadUsesOAuthClientCredentials(t *testing.T) {
 	}
 	if payload["secret"] != "client-secret" {
 		t.Fatalf("OAuth client secret missing from write-only payload: %#v", payload)
+	}
+	if got := payload["assignedTo"].(map[string]any)["agentIdentities"]; !reflect.DeepEqual(got, []string{"agent_1"}) {
+		t.Fatalf("agentIdentities=%#v", got)
 	}
 	authentication := payload["authentication"].(map[string]any)
 	if authentication["tokenEndpoint"] != "https://identity.example.com/oauth/token" || authentication["clientId"] != "agent-client" || authentication["audience"] != "https://api.example.com" || !reflect.DeepEqual(authentication["scopes"], []string{"read", "write"}) {
@@ -179,7 +183,7 @@ func TestResourceCredentialPayloadUsesKeylessOAuthTokenExchange(t *testing.T) {
 		Name: types.StringValue("User identity exchange"), Kind: types.StringValue("oauth2_token_exchange"),
 		OAuthTokenEndpoint: types.StringValue("https://identity.example.com/oauth/token"), OAuthClientID: types.StringValue("forge-resource-client"),
 		OAuthScopes: stringSet("orders.read"), OAuthAudience: types.StringValue("orders-api"), Default: types.BoolValue(true),
-		Users: emptySet(), Groups: emptySet(), ServiceAccounts: emptySet(),
+		Users: emptySet(), Groups: emptySet(), ServiceAccounts: emptySet(), AgentIdentities: emptySet(),
 	}
 	var diagnostics diag.Diagnostics
 	payload := resourceCredentialPayload(context.Background(), model, "", &diagnostics)
@@ -261,6 +265,64 @@ func TestResourceCredentialImportAndAuthorityAreUnambiguous(t *testing.T) {
 	for _, authority := range [][3]string{{"forge", "", ""}, {"terraform", "other", "production"}, {"terraform", "manager", "other"}} {
 		if err := verifyResourceAuthority(client, authority[0], authority[1], authority[2]); err == nil {
 			t.Errorf("accepted foreign authority %#v", authority)
+		}
+	}
+}
+
+func TestResourceCredentialValidateConfigRequiresOnlyTheKindsFields(t *testing.T) {
+	ctx := context.Background()
+	credential := &resourceCredentialResource{}
+	var schemaResponse resource.SchemaResponse
+	credential.Schema(ctx, resource.SchemaRequest{}, &schemaResponse)
+	for _, test := range []struct {
+		name      string
+		configure func(*resourceCredentialModel)
+		wantError bool
+	}{
+		{"password", func(m *resourceCredentialModel) { m.Username = types.StringValue("app") }, false},
+		{"password without username", func(*resourceCredentialModel) {}, true},
+		{"no upstream authentication", func(m *resourceCredentialModel) {
+			m.Kind = types.StringValue("none")
+		}, false},
+		{"no upstream authentication with secret", func(m *resourceCredentialModel) {
+			m.Kind, m.Secret = types.StringValue("none"), types.StringValue("credential")
+		}, true},
+		{"password with header", func(m *resourceCredentialModel) {
+			m.Username, m.HeaderName = types.StringValue("app"), types.StringValue("X-Key")
+		}, true},
+		{"header", func(m *resourceCredentialModel) {
+			m.Kind, m.HeaderName = types.StringValue("header"), types.StringValue("X-Key")
+		}, false},
+		{"bearer with username", func(m *resourceCredentialModel) {
+			m.Kind, m.Username = types.StringValue("bearer_token"), types.StringValue("app")
+		}, true},
+		{"rds without region", func(m *resourceCredentialModel) {
+			m.Kind, m.Username = types.StringValue("aws_rds_iam"), types.StringValue("app")
+		}, true},
+		{"token exchange", func(m *resourceCredentialModel) {
+			m.Kind, m.OAuthTokenEndpoint = types.StringValue("oauth2_token_exchange"), types.StringValue("https://idp.example.com/token")
+		}, false},
+		{"client credentials without client", func(m *resourceCredentialModel) {
+			m.Kind, m.OAuthTokenEndpoint = types.StringValue("oauth2_client_credentials"), types.StringValue("https://idp.example.com/token")
+		}, true},
+	} {
+		model := resourceCredentialModel{
+			ID: types.StringNull(), ResourceID: types.StringValue("res_1"), Name: types.StringValue("Credential"), Kind: types.StringValue("username_password"),
+			Username: types.StringNull(), HeaderName: types.StringNull(), AWSRegion: types.StringNull(), AWSRoleARN: types.StringNull(),
+			OAuthTokenEndpoint: types.StringNull(), OAuthClientID: types.StringNull(), OAuthScopes: types.SetNull(types.StringType), OAuthAudience: types.StringNull(),
+			Secret: types.StringNull(), SecretVersion: types.Int64Null(), Default: types.BoolNull(),
+			Users: types.SetNull(types.StringType), Groups: types.SetNull(types.StringType), ServiceAccounts: types.SetNull(types.StringType), AgentIdentities: types.SetNull(types.StringType),
+			ManagementMode: types.StringNull(), ManagerID: types.StringNull(), ManagerInstance: types.StringNull(),
+		}
+		test.configure(&model)
+		plan := tfsdk.Plan{Schema: schemaResponse.Schema}
+		if diagnostics := plan.Set(ctx, &model); diagnostics.HasError() {
+			t.Fatal(diagnostics)
+		}
+		var response resource.ValidateConfigResponse
+		credential.ValidateConfig(ctx, resource.ValidateConfigRequest{Config: tfsdk.Config{Schema: plan.Schema, Raw: plan.Raw}}, &response)
+		if response.Diagnostics.HasError() != test.wantError {
+			t.Errorf("%s: diagnostics=%v, wantError=%v", test.name, response.Diagnostics, test.wantError)
 		}
 	}
 }

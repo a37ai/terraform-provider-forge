@@ -72,11 +72,6 @@ func int64From(value any) int64 {
 	return int64(result)
 }
 
-func float64From(value any) float64 {
-	result, _ := value.(float64)
-	return result
-}
-
 func selectorObject(item policyAPIItem) map[string]any {
 	return object(item.SourceRef["selectors"])
 }
@@ -183,13 +178,6 @@ func optionalInt64(value any) types.Int64 {
 		return types.Int64Null()
 	}
 	return types.Int64Value(int64From(value))
-}
-
-func optionalFloat64(value any) types.Float64 {
-	if value == nil {
-		return types.Float64Null()
-	}
-	return types.Float64Value(float64From(value))
 }
 
 func nonemptyMap(values map[string]any) map[string]any {

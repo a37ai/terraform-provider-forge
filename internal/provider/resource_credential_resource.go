@@ -36,6 +36,8 @@ type resourceCredentialModel struct {
 	HeaderName         types.String `tfsdk:"header_name"`
 	AWSRegion          types.String `tfsdk:"aws_region"`
 	AWSRoleARN         types.String `tfsdk:"aws_role_arn"`
+	AWSEKSClusterName  types.String `tfsdk:"aws_eks_cluster_name"`
+	GCPServiceAccount  types.String `tfsdk:"gcp_service_account"`
 	OAuthTokenEndpoint types.String `tfsdk:"oauth_token_endpoint"`
 	OAuthClientID      types.String `tfsdk:"oauth_client_id"`
 	OAuthScopes        types.Set    `tfsdk:"oauth_scopes"`
@@ -46,6 +48,7 @@ type resourceCredentialModel struct {
 	Users              types.Set    `tfsdk:"users"`
 	Groups             types.Set    `tfsdk:"groups"`
 	ServiceAccounts    types.Set    `tfsdk:"service_accounts"`
+	AgentIdentities    types.Set    `tfsdk:"agent_identities"`
 	ManagementMode     types.String `tfsdk:"management_mode"`
 	ManagerID          types.String `tfsdk:"manager_id"`
 	ManagerInstance    types.String `tfsdk:"manager_instance"`
@@ -55,6 +58,7 @@ type resourceCredentialAssignmentsAPI struct {
 	Users           []string `json:"users"`
 	Groups          []string `json:"groups"`
 	ServiceAccounts []string `json:"serviceAccounts"`
+	AgentIdentities []string `json:"agentIdentities"`
 }
 
 type resourceCredentialAPI struct {
@@ -75,10 +79,13 @@ type resourceCredentialAPI struct {
 type resourceCredentialAuthenticationAPI struct {
 	Region        string   `json:"region,omitempty"`
 	RoleARN       string   `json:"roleArn,omitempty"`
+	ClusterName   string   `json:"clusterName,omitempty"`
 	TokenEndpoint string   `json:"tokenEndpoint,omitempty"`
 	ClientID      string   `json:"clientId,omitempty"`
 	Scopes        []string `json:"scopes,omitempty"`
 	Audience      string   `json:"audience,omitempty"`
+	// ServiceAccount is the Google service account the Gateway impersonates.
+	ServiceAccount string `json:"serviceAccount,omitempty"`
 }
 
 func newResourceCredentialResource() resource.Resource { return &resourceCredentialResource{} }
@@ -102,21 +109,24 @@ func (r *resourceCredentialResource) Schema(_ context.Context, _ resource.Schema
 			"id":                   schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"resource_id":          schema.StringAttribute{Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}, Description: "Resource that uses this credential."},
 			"name":                 schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 128)}},
-			"kind":                 schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.OneOf("username_password", "bearer_token", "header", "aws_rds_iam", "oauth2_client_credentials", "oauth2_token_exchange", "none")}, Description: "Authentication method: username/password or RDS IAM for PostgreSQL and MySQL, username/password for Redis, and bearer token, header, OAuth, or no upstream sign-in for HTTP. The no-auth kind still requires an identity assignment and Access policy."},
+			"kind":                 schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.OneOf("username_password", "bearer_token", "header", "aws_rds_iam", "aws_eks_iam", "oauth2_client_credentials", "oauth2_token_exchange", "none", "ssh_private_key", "ssh_certificate", "aws_iam_role", "gcp_service_account")}, Description: "Authentication method: username/password or RDS IAM for PostgreSQL and MySQL, username/password for Redis and MongoDB, bearer token, header, OAuth, or no upstream sign-in for HTTP, bearer token, EKS IAM, or no upstream sign-in for Kubernetes, a private key or a short-lived certificate from the organization's SSH certificate authority for SSH, an IAM role for AWS, and a service account for Google Cloud. The no-auth kind still requires an identity assignment and Access policy."},
 			"username":             schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 256)}, Description: "Destination username for username_password or aws_rds_iam."},
 			"header_name":          schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 256)}, Description: "Destination header name for header credentials."},
-			"aws_region":           schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 32)}, Description: "AWS Region of the RDS or Aurora database. Uses the Resource Gateway's AWS identity."},
-			"aws_role_arn":         schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 2048)}, Description: "Exact IAM role the Resource Gateway assumes before generating a temporary database password."},
+			"aws_region":           schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 32)}, Description: "AWS Region of the RDS or Aurora database or EKS cluster, or the Region for AWS API calls. Uses the Resource Gateway's AWS identity."},
+			"aws_eks_cluster_name": schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 100)}, Description: "Name of the EKS cluster for aws_eks_iam. The Resource Gateway signs short-lived cluster tokens for it."},
+			"aws_role_arn":         schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 2048)}, Description: "Exact IAM role the Resource Gateway assumes before generating a temporary database password or cluster token, or signing AWS API calls."},
+			"gcp_service_account":  schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 254)}, Description: "Google service account the Resource Gateway impersonates. Omit to use the Resource Gateway's own Google identity."},
 			"oauth_token_endpoint": schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 2048)}, Description: "HTTPS endpoint that issues temporary access tokens."},
 			"oauth_client_id":      schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 1024)}, Description: "OAuth client ID. Required for client credentials and optional for token exchange."},
-			"oauth_scopes":         schema.SetAttribute{Optional: true, ElementType: types.StringType, Validators: []validator.Set{setvalidator.SizeAtMost(64)}, Description: "OAuth scopes requested for the Resource."},
+			"oauth_scopes":         schema.SetAttribute{Optional: true, ElementType: types.StringType, Validators: []validator.Set{setvalidator.SizeAtMost(64)}, Description: "OAuth scopes requested for the Resource. For gcp_service_account, Google scopes; cloud-platform when omitted."},
 			"oauth_audience":       schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 2048)}, Description: "Optional OAuth audience for the Resource."},
-			"secret":               schema.StringAttribute{Optional: true, Sensitive: true, WriteOnly: true, Description: "Credential secret for username_password, bearer_token, header, or oauth2_client_credentials. Required when creating or increasing secret_version for those methods; use an ephemeral variable to keep it out of saved plans and state."},
+			"secret":               schema.StringAttribute{Optional: true, Sensitive: true, WriteOnly: true, Description: "Credential secret for username_password, bearer_token, header, or oauth2_client_credentials, or the PEM private key for ssh_private_key. Required when creating or increasing secret_version for those methods; use an ephemeral variable to keep it out of saved plans and state."},
 			"secret_version":       schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(1), Validators: []validator.Int64{int64validator.AtLeast(1)}, Description: "For stored-secret methods, increase this value and provide secret to rotate the credential."},
 			"default":              schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false), Description: "Use when no identity-specific credential is assigned."},
 			"users":                assignments("User IDs assigned to this credential."),
 			"groups":               assignments("Group IDs assigned to this credential."),
 			"service_accounts":     assignments("Service account IDs assigned to this credential."),
+			"agent_identities":     assignments("Agent identity IDs assigned to this credential. Requires a PostgreSQL Resource or an HTTPS Resource with automatic routing."),
 			"management_mode":      schema.StringAttribute{Computed: true, Description: "Where this credential is managed."},
 			"manager_id":           schema.StringAttribute{Computed: true, Description: "Terraform manager that owns this credential."},
 			"manager_instance":     schema.StringAttribute{Computed: true, Description: "Terraform workspace that owns this credential."},
@@ -124,16 +134,10 @@ func (r *resourceCredentialResource) Schema(_ context.Context, _ resource.Schema
 	}
 }
 
-func (r *resourceCredentialResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
-	if request.ProviderData == nil {
-		return
+func (r *resourceCredentialResource) Configure(_ context.Context, request resource.ConfigureRequest, _ *resource.ConfigureResponse) {
+	if request.ProviderData != nil {
+		r.client, _ = request.ProviderData.(*Client)
 	}
-	client, ok := request.ProviderData.(*Client)
-	if !ok {
-		response.Diagnostics.AddError("Unexpected provider data", "Forge client not configured")
-		return
-	}
-	r.client = client
 }
 
 func (r *resourceCredentialResource) ValidateConfig(ctx context.Context, request resource.ValidateConfigRequest, response *resource.ValidateConfigResponse) {
@@ -146,6 +150,8 @@ func (r *resourceCredentialResource) ValidateConfig(ctx context.Context, request
 	headerSet := knownNonEmpty(model.HeaderName)
 	regionSet := knownNonEmpty(model.AWSRegion)
 	roleSet := knownNonEmpty(model.AWSRoleARN)
+	clusterSet := knownNonEmpty(model.AWSEKSClusterName)
+	serviceAccountSet := knownNonEmpty(model.GCPServiceAccount)
 	tokenEndpointSet := knownNonEmpty(model.OAuthTokenEndpoint)
 	clientIDSet := knownNonEmpty(model.OAuthClientID)
 	audienceSet := knownNonEmpty(model.OAuthAudience)
@@ -173,12 +179,37 @@ func (r *resourceCredentialResource) ValidateConfig(ctx context.Context, request
 		if usernameSet {
 			response.Diagnostics.AddAttributeError(path.Root("username"), "Unexpected username", "username is only valid for username_password credentials")
 		}
+	case "ssh_private_key", "ssh_certificate":
+		if !usernameSet {
+			response.Diagnostics.AddAttributeError(path.Root("username"), "Missing username", "username is required for SSH credentials")
+		}
+		if headerSet {
+			response.Diagnostics.AddAttributeError(path.Root("header_name"), "Unexpected header name", "header_name is not used for SSH credentials")
+		}
 	case "aws_rds_iam":
 		if !usernameSet || !regionSet {
 			response.Diagnostics.AddAttributeError(path.Root("kind"), "Missing AWS database settings", "aws_rds_iam requires username and aws_region")
 		}
 		if headerSet {
 			response.Diagnostics.AddAttributeError(path.Root("header_name"), "Unexpected header name", "header_name is not used for AWS database authentication")
+		}
+	case "aws_eks_iam":
+		if !regionSet || !clusterSet {
+			response.Diagnostics.AddAttributeError(path.Root("kind"), "Missing AWS cluster settings", "aws_eks_iam requires aws_region and aws_eks_cluster_name")
+		}
+		if usernameSet || headerSet {
+			response.Diagnostics.AddAttributeError(path.Root("kind"), "Unexpected credential fields", "aws_eks_iam credentials do not use username or header_name")
+		}
+	case "aws_iam_role":
+		if !regionSet {
+			response.Diagnostics.AddAttributeError(path.Root("aws_region"), "Missing AWS Region", "aws_iam_role requires aws_region")
+		}
+		if usernameSet || headerSet {
+			response.Diagnostics.AddAttributeError(path.Root("kind"), "Unexpected credential fields", "aws_iam_role credentials do not use username or header_name")
+		}
+	case "gcp_service_account":
+		if usernameSet || headerSet {
+			response.Diagnostics.AddAttributeError(path.Root("kind"), "Unexpected credential fields", "gcp_service_account credentials do not use username or header_name")
 		}
 	case "oauth2_client_credentials":
 		if !tokenEndpointSet || !clientIDSet {
@@ -199,10 +230,19 @@ func (r *resourceCredentialResource) ValidateConfig(ctx context.Context, request
 			response.Diagnostics.AddAttributeError(path.Root("kind"), "Unexpected credential fields", "OAuth token exchange does not use username or header_name")
 		}
 	}
-	if model.Kind.ValueString() != "aws_rds_iam" && (regionSet || roleSet) {
-		response.Diagnostics.AddAttributeError(path.Root("aws_region"), "Unexpected AWS settings", "aws_region and aws_role_arn are only valid with aws_rds_iam")
+	if model.Kind.ValueString() != "aws_rds_iam" && model.Kind.ValueString() != "aws_eks_iam" && model.Kind.ValueString() != "aws_iam_role" && (regionSet || roleSet) {
+		response.Diagnostics.AddAttributeError(path.Root("aws_region"), "Unexpected AWS settings", "aws_region and aws_role_arn are only valid with aws_rds_iam, aws_eks_iam, or aws_iam_role")
 	}
-	if model.Kind.ValueString() != "oauth2_client_credentials" && model.Kind.ValueString() != "oauth2_token_exchange" && (tokenEndpointSet || clientIDSet || scopesSet || audienceSet) {
+	if model.Kind.ValueString() != "aws_eks_iam" && clusterSet {
+		response.Diagnostics.AddAttributeError(path.Root("aws_eks_cluster_name"), "Unexpected EKS cluster", "aws_eks_cluster_name is only valid with aws_eks_iam")
+	}
+	if model.Kind.ValueString() != "gcp_service_account" && serviceAccountSet {
+		response.Diagnostics.AddAttributeError(path.Root("gcp_service_account"), "Unexpected Google Cloud settings", "gcp_service_account is only valid with gcp_service_account credentials")
+	}
+	if model.Kind.ValueString() == "gcp_service_account" && (tokenEndpointSet || clientIDSet || audienceSet) {
+		response.Diagnostics.AddAttributeError(path.Root("oauth_token_endpoint"), "Unexpected OAuth settings", "Google Cloud credentials accept only oauth_scopes")
+	}
+	if model.Kind.ValueString() != "oauth2_client_credentials" && model.Kind.ValueString() != "oauth2_token_exchange" && model.Kind.ValueString() != "gcp_service_account" && (tokenEndpointSet || clientIDSet || scopesSet || audienceSet) {
 		response.Diagnostics.AddAttributeError(path.Root("oauth_token_endpoint"), "Unexpected OAuth settings", "OAuth settings are only valid with OAuth credentials")
 	}
 	if !resourceCredentialRequiresSecret(model.Kind.ValueString()) && knownNonEmpty(model.Secret) {
@@ -221,19 +261,14 @@ func (r *resourceCredentialResource) Create(ctx context.Context, request resourc
 		response.Diagnostics.AddAttributeError(path.Root("secret"), "Missing credential secret", "secret is required when creating a Resource credential")
 		return
 	}
-	var result resourceCredentialAPI
-	if err := r.client.Do(ctx, http.MethodPost, resourceCredentialCollectionPath(model.ResourceID.ValueString()), resourceCredentialPayload(ctx, model, config.Secret.ValueString(), &response.Diagnostics), &result); err != nil {
-		response.Diagnostics.AddError("Create Forge Resource credential", err.Error())
-		return
-	}
+	payload := resourceCredentialPayload(ctx, model, config.Secret.ValueString(), &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
-	if err := verifyResourceAuthority(r.client, result.ManagementMode, result.ManagerID, result.ManagerInstance); err != nil {
-		response.Diagnostics.AddError("Forge Resource credential authority conflict", err.Error())
+	if err := r.sync(ctx, http.MethodPost, resourceCredentialCollectionPath(model.ResourceID.ValueString()), payload, &model, &response.Diagnostics); err != nil {
+		response.Diagnostics.AddError("Create Forge Resource credential", err.Error())
 		return
 	}
-	refreshResourceCredentialModel(ctx, &model, result, &response.Diagnostics)
 	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
 }
 
@@ -243,8 +278,7 @@ func (r *resourceCredentialResource) Read(ctx context.Context, request resource.
 	if response.Diagnostics.HasError() {
 		return
 	}
-	var result resourceCredentialAPI
-	err := r.client.Do(ctx, http.MethodGet, resourceCredentialItemPath(model.ResourceID.ValueString(), model.ID.ValueString()), nil, &result)
+	err := r.sync(ctx, http.MethodGet, resourceCredentialItemPath(model.ResourceID.ValueString(), model.ID.ValueString()), nil, &model, &response.Diagnostics)
 	if IsNotFound(err) {
 		response.State.RemoveResource(ctx)
 		return
@@ -253,11 +287,6 @@ func (r *resourceCredentialResource) Read(ctx context.Context, request resource.
 		response.Diagnostics.AddError("Read Forge Resource credential", err.Error())
 		return
 	}
-	if err := verifyResourceAuthority(r.client, result.ManagementMode, result.ManagerID, result.ManagerInstance); err != nil {
-		response.Diagnostics.AddError("Forge Resource credential authority conflict", err.Error())
-		return
-	}
-	refreshResourceCredentialModel(ctx, &model, result, &response.Diagnostics)
 	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
 }
 
@@ -288,20 +317,29 @@ func (r *resourceCredentialResource) Update(ctx context.Context, request resourc
 	if !resourceCredentialRequiresSecret(prior.Kind.ValueString()) && resourceCredentialRequiresSecret(model.Kind.ValueString()) {
 		secret = config.Secret.ValueString()
 	}
-	var result resourceCredentialAPI
-	if err := r.client.Do(ctx, http.MethodPut, resourceCredentialItemPath(model.ResourceID.ValueString(), model.ID.ValueString()), resourceCredentialPayload(ctx, model, secret, &response.Diagnostics), &result); err != nil {
-		response.Diagnostics.AddError("Update Forge Resource credential", err.Error())
-		return
-	}
+	payload := resourceCredentialPayload(ctx, model, secret, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
-	if err := verifyResourceAuthority(r.client, result.ManagementMode, result.ManagerID, result.ManagerInstance); err != nil {
-		response.Diagnostics.AddError("Forge Resource credential authority conflict", err.Error())
+	if err := r.sync(ctx, http.MethodPut, resourceCredentialItemPath(model.ResourceID.ValueString(), model.ID.ValueString()), payload, &model, &response.Diagnostics); err != nil {
+		response.Diagnostics.AddError("Update Forge Resource credential", err.Error())
 		return
 	}
-	refreshResourceCredentialModel(ctx, &model, result, &response.Diagnostics)
 	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
+}
+
+// sync sends one Resource credential request, checks that this Terraform
+// workspace owns the result, and refreshes model from it.
+func (r *resourceCredentialResource) sync(ctx context.Context, method, path string, payload any, model *resourceCredentialModel, diagnostics *diag.Diagnostics) error {
+	var result resourceCredentialAPI
+	if err := r.client.Do(ctx, method, path, payload, &result); err != nil {
+		return err
+	}
+	if err := verifyResourceAuthority(r.client, result.ManagementMode, result.ManagerID, result.ManagerInstance); err != nil {
+		return err
+	}
+	refreshResourceCredentialModel(ctx, model, result, diagnostics)
+	return nil
 }
 
 func (r *resourceCredentialResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {
@@ -330,6 +368,7 @@ func resourceCredentialPayload(ctx context.Context, model resourceCredentialMode
 	assignedTo := map[string]any{
 		"users": setStrings(ctx, model.Users, diagnostics), "groups": setStrings(ctx, model.Groups, diagnostics),
 		"serviceAccounts": setStrings(ctx, model.ServiceAccounts, diagnostics),
+		"agentIdentities": setStrings(ctx, model.AgentIdentities, diagnostics),
 	}
 	payload := map[string]any{
 		"name": model.Name.ValueString(), "kind": model.Kind.ValueString(), "default": model.Default.ValueBool(), "assignedTo": assignedTo,
@@ -340,10 +379,19 @@ func resourceCredentialPayload(ctx context.Context, model resourceCredentialMode
 	if knownNonEmpty(model.HeaderName) {
 		payload["headerName"] = model.HeaderName.ValueString()
 	}
-	if model.Kind.ValueString() == "aws_rds_iam" {
+	if model.Kind.ValueString() == "gcp_service_account" {
+		authentication := map[string]any{"scopes": setStrings(ctx, model.OAuthScopes, diagnostics)}
+		if knownNonEmpty(model.GCPServiceAccount) {
+			authentication["serviceAccount"] = model.GCPServiceAccount.ValueString()
+		}
+		payload["authentication"] = authentication
+	} else if model.Kind.ValueString() == "aws_rds_iam" || model.Kind.ValueString() == "aws_eks_iam" || model.Kind.ValueString() == "aws_iam_role" {
 		authentication := map[string]any{"region": model.AWSRegion.ValueString()}
 		if knownNonEmpty(model.AWSRoleARN) {
 			authentication["roleArn"] = model.AWSRoleARN.ValueString()
+		}
+		if knownNonEmpty(model.AWSEKSClusterName) {
+			authentication["clusterName"] = model.AWSEKSClusterName.ValueString()
 		}
 		payload["authentication"] = authentication
 	} else if model.Kind.ValueString() == "oauth2_client_credentials" || model.Kind.ValueString() == "oauth2_token_exchange" {
@@ -371,14 +419,15 @@ func refreshResourceCredentialModel(ctx context.Context, model *resourceCredenti
 	model.ResourceID = types.StringValue(result.ResourceID)
 	model.Name = types.StringValue(result.Name)
 	model.Kind = types.StringValue(result.Kind)
-	model.Username = nullableString(result.Username)
-	model.HeaderName = nullableString(result.HeaderName)
+	model.Username = types.StringPointerValue(result.Username)
+	model.HeaderName = types.StringPointerValue(result.HeaderName)
 	if result.Authentication == nil {
-		model.AWSRegion, model.AWSRoleARN = types.StringNull(), types.StringNull()
+		model.AWSRegion, model.AWSRoleARN, model.AWSEKSClusterName, model.GCPServiceAccount = types.StringNull(), types.StringNull(), types.StringNull(), types.StringNull()
 		model.OAuthTokenEndpoint, model.OAuthClientID, model.OAuthAudience = types.StringNull(), types.StringNull(), types.StringNull()
 		model.OAuthScopes = types.SetNull(types.StringType)
 	} else {
 		model.AWSRegion = nullableNonEmptyString(result.Authentication.Region)
+		model.AWSEKSClusterName = nullableNonEmptyString(result.Authentication.ClusterName)
 		if result.Authentication.RoleARN == "" {
 			model.AWSRoleARN = types.StringNull()
 		} else {
@@ -387,7 +436,8 @@ func refreshResourceCredentialModel(ctx context.Context, model *resourceCredenti
 		model.OAuthTokenEndpoint = nullableNonEmptyString(result.Authentication.TokenEndpoint)
 		model.OAuthClientID = nullableNonEmptyString(result.Authentication.ClientID)
 		model.OAuthAudience = nullableNonEmptyString(result.Authentication.Audience)
-		if result.Kind == "oauth2_client_credentials" || result.Kind == "oauth2_token_exchange" {
+		model.GCPServiceAccount = nullableNonEmptyString(result.Authentication.ServiceAccount)
+		if result.Kind == "oauth2_client_credentials" || result.Kind == "oauth2_token_exchange" || result.Kind == "gcp_service_account" {
 			model.OAuthScopes = stringSetValue(ctx, result.Authentication.Scopes, diagnostics)
 		} else {
 			model.OAuthScopes = types.SetNull(types.StringType)
@@ -398,6 +448,7 @@ func refreshResourceCredentialModel(ctx context.Context, model *resourceCredenti
 	model.Users = stringSetValue(ctx, result.AssignedTo.Users, diagnostics)
 	model.Groups = stringSetValue(ctx, result.AssignedTo.Groups, diagnostics)
 	model.ServiceAccounts = stringSetValue(ctx, result.AssignedTo.ServiceAccounts, diagnostics)
+	model.AgentIdentities = stringSetValue(ctx, result.AssignedTo.AgentIdentities, diagnostics)
 	model.ManagementMode = types.StringValue(result.ManagementMode)
 	model.ManagerID = types.StringValue(result.ManagerID)
 	model.ManagerInstance = types.StringValue(result.ManagerInstance)
@@ -424,14 +475,7 @@ func knownNonEmpty(value types.String) bool {
 }
 
 func resourceCredentialRequiresSecret(kind string) bool {
-	return kind != "aws_rds_iam" && kind != "oauth2_token_exchange"
-}
-
-func nullableString(value *string) types.String {
-	if value == nil {
-		return types.StringNull()
-	}
-	return types.StringValue(*value)
+	return kind != "none" && kind != "aws_rds_iam" && kind != "aws_eks_iam" && kind != "oauth2_token_exchange" && kind != "ssh_certificate" && kind != "aws_iam_role" && kind != "gcp_service_account"
 }
 
 func nullableNonEmptyString(value string) types.String {

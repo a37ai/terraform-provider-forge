@@ -41,7 +41,7 @@ scope is intentionally separate from policy management.
 
 - `forge_content_policy`, `forge_access_policy`, and `forge_resource_policy`
   manage typed native or `forge.rego.v1` policies.
-- `forge_resource` manages an HTTP, PostgreSQL, MySQL, or Redis destination.
+- `forge_resource` manages an HTTP, PostgreSQL, MySQL, Redis, or MongoDB destination.
 - `forge_resource_gateway` manages the customer-deployed runtime used for
   direct and automatic Resource access.
   Its deployment credential is created in Console and never enters Terraform

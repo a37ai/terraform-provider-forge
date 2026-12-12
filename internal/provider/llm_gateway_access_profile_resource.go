@@ -653,13 +653,6 @@ func fallbackRuleObjectType() types.ObjectType {
 	return types.ObjectType{AttrTypes: map[string]attr.Type{"reason": types.StringType, "route_ids": types.ListType{ElemType: types.StringType}}}
 }
 
-func optionalJSONObjectState(value, empty string) types.String {
-	if value == "" || value == "null" {
-		return types.StringValue(empty)
-	}
-	return types.StringValue(value)
-}
-
 func modelPatternState(ctx context.Context, raw json.RawMessage, diagnostics *diag.Diagnostics) (types.Set, bool) {
 	var selectors map[string]json.RawMessage
 	trimmed := strings.TrimSpace(string(raw))
