@@ -47,6 +47,9 @@ func TestProviderRegistersGatewayIdentityResources(t *testing.T) {
 			t.Errorf("resource %s is not registered", name)
 		}
 	}
+	if got["forge_resource_gateway_deployment"] {
+		t.Error("Gateway deployment credentials must be issued outside Terraform")
+	}
 }
 
 func TestProviderRegistersTypedDiscoveryAndRegoTestDataSources(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
@@ -31,7 +32,10 @@ type resourceProxyModel struct {
 	TransparentRouting types.Bool   `tfsdk:"transparent_routing"`
 	UpstreamTLS        types.Bool   `tfsdk:"upstream_tls"`
 	UpstreamCAPEM      types.String `tfsdk:"upstream_ca_pem"`
+	UpstreamServerName types.String `tfsdk:"upstream_server_name"`
 	GatewayID          types.String `tfsdk:"gateway_id"`
+	AWSSSMRegion       types.String `tfsdk:"aws_ssm_region"`
+	AWSSSMRoleARN      types.String `tfsdk:"aws_ssm_role_arn"`
 	AccessName         types.String `tfsdk:"access_name"`
 	ManagementMode     types.String `tfsdk:"management_mode"`
 	ManagerID          types.String `tfsdk:"manager_id"`
@@ -48,7 +52,10 @@ type resourceProxyAPI struct {
 	TransparentRouting bool   `json:"transparentRouting"`
 	UpstreamTLS        bool   `json:"upstreamTls"`
 	UpstreamCAPEM      string `json:"upstreamCaPem"`
+	UpstreamServerName string `json:"upstreamServerName"`
 	GatewayID          string `json:"gatewayId"`
+	AWSSSMRegion       string `json:"awsSsmRegion"`
+	AWSSSMRoleARN      string `json:"awsSsmRoleArn"`
 	AccessName         string `json:"accessName"`
 	ManagementMode     string `json:"managementMode"`
 	ManagerID          string `json:"managerId"`
@@ -63,22 +70,25 @@ func (r *resourceProxyResource) Metadata(_ context.Context, request resource.Met
 
 func (r *resourceProxyResource) Schema(_ context.Context, _ resource.SchemaRequest, response *resource.SchemaResponse) {
 	response.Schema = schema.Schema{
-		Description: "An HTTP, PostgreSQL, MySQL, or Redis destination governed by Forge Resource Policies.",
+		Description: "An HTTP, Kubernetes, PostgreSQL, MySQL, Redis, MongoDB, SSH, AWS, or Google Cloud destination governed by Forge Resource Policies.",
 		Attributes: map[string]schema.Attribute{
-			"id":                  schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
-			"name":                schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 128)}},
-			"protocol":            schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.OneOf("http", "postgres", "mysql", "redis")}},
-			"upstream_host":       schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.LengthBetween(3, 253)}},
-			"upstream_port":       schema.Int64Attribute{Required: true, Validators: []validator.Int64{int64validator.Between(1, 65535)}},
-			"upstream_tls":        schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true), Description: "Encrypt and verify the connection from Forge to the destination. PostgreSQL, MySQL, and Redis require it; HTTP uses HTTPS when enabled."},
-			"upstream_ca_pem":     schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthAtMost(65536)}, Description: "Public CA certificate PEM used to verify a destination with a private certificate. Omit to use system trust roots."},
-			"enabled":             schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true)},
-			"transparent_routing": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false), Description: "Automatically route matching managed-device traffic through Forge."},
-			"gateway_id":          schema.StringAttribute{Optional: true, Description: "Customer-deployed Resource Gateway that can reach this destination. Required for direct access and automatic routing."},
-			"access_name":         schema.StringAttribute{Computed: true, Description: "Stable name clients use to select this Resource through its Resource Gateway."},
-			"management_mode":     schema.StringAttribute{Computed: true, Description: "Where this Resource is managed."},
-			"manager_id":          schema.StringAttribute{Computed: true, Description: "Terraform manager that owns this Resource."},
-			"manager_instance":    schema.StringAttribute{Computed: true, Description: "Terraform workspace that owns this Resource."},
+			"id":                   schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"name":                 schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 128)}},
+			"protocol":             schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.OneOf("http", "kubernetes", "postgres", "mysql", "redis", "mongodb", "ssh", "aws", "gcp")}},
+			"upstream_host":        schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.LengthBetween(3, 253)}},
+			"upstream_port":        schema.Int64Attribute{Required: true, Validators: []validator.Int64{int64validator.Between(1, 65535)}},
+			"upstream_tls":         schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true), Description: "Encrypt and verify the connection from Forge to the destination. Kubernetes, PostgreSQL, MySQL, Redis, and MongoDB require it; HTTP, AWS, and Google Cloud use HTTPS when enabled. SSH Resources set it to false because SSH verifies the destination host key."},
+			"upstream_ca_pem":      schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthAtMost(65536)}, Description: "Public CA certificate PEM used to verify a destination with a private certificate. Omit to use system trust roots."},
+			"upstream_server_name": schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthAtMost(253)}, Description: "Identity the destination certificate presents when it is not upstream_host: a DNS name, or a Cloud SQL instance identity (project:instance) matched against the certificate common name. Omit to verify upstream_host."},
+			"enabled":              schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true)},
+			"transparent_routing":  schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false), Description: "Automatically route matching managed-device traffic through Forge."},
+			"gateway_id":           schema.StringAttribute{Optional: true, Description: "Customer-deployed Resource Gateway that can reach this destination. Required for direct access and automatic routing."},
+			"aws_ssm_region":       schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 32)}, Description: "For SSH Resources on EC2: reach the instance through AWS Systems Manager Session Manager in this region. upstream_host is the instance ID."},
+			"aws_ssm_role_arn":     schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 2048)}, Description: "Optional IAM role the Resource Gateway assumes to start Session Manager sessions."},
+			"access_name":          schema.StringAttribute{Computed: true, Description: "Stable name clients use to select this Resource through its Resource Gateway."},
+			"management_mode":      schema.StringAttribute{Computed: true, Description: "Where this Resource is managed."},
+			"manager_id":           schema.StringAttribute{Computed: true, Description: "Terraform manager that owns this Resource."},
+			"manager_instance":     schema.StringAttribute{Computed: true, Description: "Terraform workspace that owns this Resource."},
 		},
 	}
 }
@@ -95,11 +105,17 @@ func (r *resourceProxyResource) ValidateConfig(ctx context.Context, request reso
 	if !model.TransparentRouting.IsNull() && !model.TransparentRouting.IsUnknown() && model.TransparentRouting.ValueBool() && (model.GatewayID.IsNull() || (!model.GatewayID.IsUnknown() && model.GatewayID.ValueString() == "")) {
 		response.Diagnostics.AddAttributeError(path.Root("gateway_id"), "Resource Gateway required", "Automatic routing requires gateway_id so Forge knows which customer network can reach the Resource.")
 	}
+	if !model.TransparentRouting.IsNull() && !model.TransparentRouting.IsUnknown() && model.TransparentRouting.ValueBool() && !model.Protocol.IsNull() && !model.Protocol.IsUnknown() && model.Protocol.ValueString() == "kubernetes" {
+		response.Diagnostics.AddAttributeError(path.Root("transparent_routing"), "Automatic routing unavailable", "Kubernetes Resources use direct access through the Resource Gateway; kubectl pins the cluster CA, so automatic routing is not supported.")
+	}
 }
 
 func validateResourceUpstreamCA(model resourceProxyModel) error {
-	if !model.Protocol.IsNull() && !model.Protocol.IsUnknown() && (model.Protocol.ValueString() == "postgres" || model.Protocol.ValueString() == "mysql" || model.Protocol.ValueString() == "redis") && !model.UpstreamTLS.IsNull() && !model.UpstreamTLS.IsUnknown() && !model.UpstreamTLS.ValueBool() {
-		return errors.New("Database and Redis Resources require upstream_tls = true")
+	if !model.Protocol.IsNull() && !model.Protocol.IsUnknown() && slices.Contains([]string{"kubernetes", "postgres", "mysql", "redis", "mongodb"}, model.Protocol.ValueString()) && !model.UpstreamTLS.IsNull() && !model.UpstreamTLS.IsUnknown() && !model.UpstreamTLS.ValueBool() {
+		return errors.New("Kubernetes, database, Redis, and MongoDB Resources require upstream_tls = true")
+	}
+	if !model.Protocol.IsNull() && !model.Protocol.IsUnknown() && model.Protocol.ValueString() == "ssh" && !model.UpstreamTLS.IsNull() && !model.UpstreamTLS.IsUnknown() && model.UpstreamTLS.ValueBool() {
+		return errors.New("SSH Resources require upstream_tls = false")
 	}
 	if model.UpstreamCAPEM.IsNull() || model.UpstreamCAPEM.IsUnknown() {
 		return nil
@@ -126,16 +142,10 @@ func (r *resourceProxyResource) Create(ctx context.Context, request resource.Cre
 	if response.Diagnostics.HasError() {
 		return
 	}
-	var result resourceProxyAPI
-	if err := r.client.Do(ctx, http.MethodPost, "resources", resourceProxyPayload(model), &result); err != nil {
+	if err := r.sync(ctx, http.MethodPost, "resources", resourceProxyPayload(model), &model); err != nil {
 		response.Diagnostics.AddError("Create Forge resource", err.Error())
 		return
 	}
-	if err := verifyResourceAuthority(r.client, result.ManagementMode, result.ManagerID, result.ManagerInstance); err != nil {
-		response.Diagnostics.AddError("Forge resource authority conflict", err.Error())
-		return
-	}
-	refreshResourceProxyModel(&model, result)
 	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
 }
 
@@ -145,8 +155,7 @@ func (r *resourceProxyResource) Read(ctx context.Context, request resource.ReadR
 	if response.Diagnostics.HasError() {
 		return
 	}
-	var result resourceProxyAPI
-	err := r.client.Do(ctx, http.MethodGet, "resources/"+url.PathEscape(model.ID.ValueString()), nil, &result)
+	err := r.sync(ctx, http.MethodGet, "resources/"+url.PathEscape(model.ID.ValueString()), nil, &model)
 	if IsNotFound(err) {
 		response.State.RemoveResource(ctx)
 		return
@@ -155,11 +164,6 @@ func (r *resourceProxyResource) Read(ctx context.Context, request resource.ReadR
 		response.Diagnostics.AddError("Read Forge resource", err.Error())
 		return
 	}
-	if err := verifyResourceAuthority(r.client, result.ManagementMode, result.ManagerID, result.ManagerInstance); err != nil {
-		response.Diagnostics.AddError("Forge resource authority conflict", err.Error())
-		return
-	}
-	refreshResourceProxyModel(&model, result)
 	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
 }
 
@@ -169,18 +173,25 @@ func (r *resourceProxyResource) Update(ctx context.Context, request resource.Upd
 	if response.Diagnostics.HasError() {
 		return
 	}
-	var result resourceProxyAPI
-	err := r.client.Do(ctx, http.MethodPut, "resources/"+url.PathEscape(model.ID.ValueString()), resourceProxyPayload(model), &result)
-	if err != nil {
+	if err := r.sync(ctx, http.MethodPut, "resources/"+url.PathEscape(model.ID.ValueString()), resourceProxyPayload(model), &model); err != nil {
 		response.Diagnostics.AddError("Update Forge resource", err.Error())
 		return
 	}
-	if err := verifyResourceAuthority(r.client, result.ManagementMode, result.ManagerID, result.ManagerInstance); err != nil {
-		response.Diagnostics.AddError("Forge resource authority conflict", err.Error())
-		return
-	}
-	refreshResourceProxyModel(&model, result)
 	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
+}
+
+// sync sends one Resource request, checks that this Terraform workspace owns
+// the result, and refreshes model from it.
+func (r *resourceProxyResource) sync(ctx context.Context, method, path string, payload any, model *resourceProxyModel) error {
+	var result resourceProxyAPI
+	if err := r.client.Do(ctx, method, path, payload, &result); err != nil {
+		return err
+	}
+	if err := verifyResourceAuthority(r.client, result.ManagementMode, result.ManagerID, result.ManagerInstance); err != nil {
+		return err
+	}
+	refreshResourceProxyModel(model, result)
+	return nil
 }
 
 func (r *resourceProxyResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {
@@ -203,10 +214,16 @@ func resourceProxyPayload(model resourceProxyModel) map[string]any {
 	payload := map[string]any{
 		"name": model.Name.ValueString(), "protocol": model.Protocol.ValueString(),
 		"upstreamHost": model.UpstreamHost.ValueString(), "upstreamPort": model.UpstreamPort.ValueInt64(),
-		"upstreamTls": model.UpstreamTLS.ValueBool(), "upstreamCaPem": model.UpstreamCAPEM.ValueString(), "enabled": model.Enabled.ValueBool(), "transparentRouting": model.TransparentRouting.ValueBool(),
+		"upstreamTls": model.UpstreamTLS.ValueBool(), "upstreamCaPem": model.UpstreamCAPEM.ValueString(), "upstreamServerName": model.UpstreamServerName.ValueString(), "enabled": model.Enabled.ValueBool(), "transparentRouting": model.TransparentRouting.ValueBool(),
 	}
 	if !model.GatewayID.IsUnknown() {
 		payload["gatewayId"] = optionalTerraformStringPayload(model.GatewayID)
+	}
+	if !model.AWSSSMRegion.IsNull() && !model.AWSSSMRegion.IsUnknown() {
+		payload["awsSsmRegion"] = model.AWSSSMRegion.ValueString()
+	}
+	if !model.AWSSSMRoleARN.IsNull() && !model.AWSSSMRoleARN.IsUnknown() {
+		payload["awsSsmRoleArn"] = model.AWSSSMRoleARN.ValueString()
 	}
 	return payload
 }
@@ -218,23 +235,14 @@ func refreshResourceProxyModel(model *resourceProxyModel, result resourceProxyAP
 	model.UpstreamHost = types.StringValue(result.UpstreamHost)
 	model.UpstreamPort = types.Int64Value(result.UpstreamPort)
 	model.UpstreamTLS = types.BoolValue(result.UpstreamTLS)
-	if result.UpstreamCAPEM == "" {
-		model.UpstreamCAPEM = types.StringNull()
-	} else {
-		model.UpstreamCAPEM = types.StringValue(result.UpstreamCAPEM)
-	}
+	model.UpstreamCAPEM = nullableNonEmptyString(result.UpstreamCAPEM)
+	model.UpstreamServerName = nullableNonEmptyString(result.UpstreamServerName)
 	model.Enabled = types.BoolValue(result.Enabled)
 	model.TransparentRouting = types.BoolValue(result.TransparentRouting)
-	if result.GatewayID == "" {
-		model.GatewayID = types.StringNull()
-	} else {
-		model.GatewayID = types.StringValue(result.GatewayID)
-	}
-	if result.AccessName == "" {
-		model.AccessName = types.StringNull()
-	} else {
-		model.AccessName = types.StringValue(result.AccessName)
-	}
+	model.GatewayID = nullableNonEmptyString(result.GatewayID)
+	model.AWSSSMRegion = nullableNonEmptyString(result.AWSSSMRegion)
+	model.AWSSSMRoleARN = nullableNonEmptyString(result.AWSSSMRoleARN)
+	model.AccessName = nullableNonEmptyString(result.AccessName)
 	model.ManagementMode = types.StringValue(result.ManagementMode)
 	model.ManagerID = types.StringValue(result.ManagerID)
 	model.ManagerInstance = types.StringValue(result.ManagerInstance)

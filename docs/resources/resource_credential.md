@@ -7,8 +7,8 @@ description: |-
 
 # forge_resource_credential (Resource)
 
-A credential Forge uses to connect to one HTTP, PostgreSQL, MySQL, or Redis
-Resource. Forge keeps stored credential material server-side; clients and
+A credential Forge uses to connect to one HTTP, PostgreSQL, MySQL, Redis, or
+MongoDB Resource. Forge keeps stored credential material server-side; clients and
 managed devices never receive it. The Resource must be assigned to a Resource
 Gateway before the credential can be used for routed traffic.
 
@@ -41,6 +41,25 @@ Without `aws_role_arn`, the Gateway workload identity needs `rds-db:connect`
 for the intended database user. With `aws_role_arn`, that role needs
 `rds-db:connect`, while the Gateway identity needs `sts:AssumeRole` for the
 exact role. Do not provide AWS access keys to Forge.
+
+Kubernetes Resources for EKS clusters can sign short-lived cluster tokens with
+the same AWS workload identity. This stores no cluster token:
+
+```hcl
+resource "forge_resource_credential" "cluster_iam" {
+  resource_id          = forge_resource.platform_cluster.id
+  name                 = "Platform cluster IAM access"
+  kind                 = "aws_eks_iam"
+  aws_region           = "us-west-2"
+  aws_eks_cluster_name = "platform"
+  # aws_role_arn = "arn:aws:iam::123456789012:role/forge-platform-cluster"
+  default              = true
+}
+```
+
+Map the Gateway identity, or `aws_role_arn` when set, to Kubernetes RBAC with
+an EKS access entry or the `aws-auth` ConfigMap. EKS checks the token with STS,
+so no extra IAM permission is needed beyond `sts:AssumeRole` for `aws_role_arn`.
 
 HTTP APIs can use OAuth 2.0 client credentials. The Gateway requests and caches
 a short-lived bearer token only after Resource Policy and approval succeed:
@@ -126,22 +145,25 @@ Import never recovers a secret and initializes `secret_version` at `1`. Leave
 
 ### Required
 
-- `kind` (String) Authentication method: `username_password` or `aws_rds_iam` for PostgreSQL and MySQL, `username_password` for Redis, and `bearer_token`, `header`, `oauth2_client_credentials`, or `oauth2_token_exchange` for HTTP.
+- `kind` (String) Authentication method: `username_password` or `aws_rds_iam` for PostgreSQL and MySQL, `username_password` for Redis and MongoDB, `bearer_token`, `aws_eks_iam`, or `none` for Kubernetes, `bearer_token`, `header`, `oauth2_client_credentials`, or `oauth2_token_exchange` for HTTP, `ssh_private_key` or `ssh_certificate` for SSH, `aws_iam_role` for AWS, and `gcp_service_account` for Google Cloud.
 - `name` (String)
 - `resource_id` (String) Resource that uses this credential.
 
 ### Optional
 
 - `default` (Boolean) Use when no identity-specific credential is assigned. (default: `false`)
-- `aws_region` (String) AWS Region for `aws_rds_iam`. The Gateway uses its AWS workload identity.
-- `aws_role_arn` (String) Optional exact IAM role the Gateway assumes for `aws_rds_iam`.
+- `agent_identities` (Set of String) Agent identity IDs assigned to this credential. Requires a PostgreSQL Resource or an HTTPS Resource with automatic routing.
+- `aws_eks_cluster_name` (String) EKS cluster name for `aws_eks_iam`.
+- `aws_region` (String) AWS Region for `aws_rds_iam`, `aws_eks_iam`, or `aws_iam_role`. The Gateway uses its AWS workload identity.
+- `aws_role_arn` (String) Optional exact IAM role the Gateway assumes for `aws_rds_iam`, `aws_eks_iam`, or `aws_iam_role`.
+- `gcp_service_account` (String) Optional Google service account the Gateway impersonates for `gcp_service_account`.
 - `groups` (Set of String) Group IDs assigned to this credential.
 - `header_name` (String) Destination header name for `header` credentials.
 - `oauth_audience` (String) Optional audience for OAuth client credentials or token exchange.
 - `oauth_client_id` (String) OAuth client ID. Required for client credentials and optional for token exchange.
-- `oauth_scopes` (Set of String) Optional scopes requested for OAuth client credentials or token exchange.
+- `oauth_scopes` (Set of String) Optional scopes requested for OAuth client credentials, token exchange, or `gcp_service_account` (`cloud-platform` when omitted).
 - `oauth_token_endpoint` (String) HTTPS token endpoint for OAuth client credentials or token exchange.
-- `secret` (String, Sensitive, Write-only) Credential secret for `username_password`, `bearer_token`, `header`, or `oauth2_client_credentials`. Required on create and when `secret_version` changes for those methods.
+- `secret` (String, Sensitive, Write-only) Credential secret for `username_password`, `bearer_token`, `header`, or `oauth2_client_credentials`, or the PEM private key for `ssh_private_key`. `ssh_certificate` stores no secret: Forge signs a short-lived certificate with the organization's SSH certificate authority. Required on create and when `secret_version` changes for those methods.
 - `secret_version` (Number) For stored-secret methods, increase this value and provide `secret` to rotate the credential. (default: `1`)
 - `service_accounts` (Set of String) Service account IDs assigned to this credential.
 - `username` (String) Destination username for `username_password` or `aws_rds_iam`.

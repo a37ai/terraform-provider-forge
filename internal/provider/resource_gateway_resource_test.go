@@ -54,7 +54,7 @@ func TestResourceGatewayCreateContractHasNoDeploymentToken(t *testing.T) {
 		manager, instance := "workspace", "instance"
 		_ = json.NewEncoder(w).Encode(resourceGatewayAPI{
 			ID: "rgw_1", Name: "Production access", Hostname: "resources.example.com", Enabled: true,
-			ManagementMode: "terraform", ManagerID: &manager, ManagerInstance: &instance,
+			ManagementMode: "terraform", ManagerID: manager, ManagerInstance: instance,
 		})
 	})
 	resourceUnderTest := &resourceGatewayResource{client: client}

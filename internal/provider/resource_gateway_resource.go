@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 
@@ -30,13 +29,13 @@ type resourceGatewayModel struct {
 }
 
 type resourceGatewayAPI struct {
-	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	Hostname        string  `json:"hostname"`
-	Enabled         bool    `json:"enabled"`
-	ManagementMode  string  `json:"managementMode"`
-	ManagerID       *string `json:"managerId"`
-	ManagerInstance *string `json:"managerInstance"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Hostname        string `json:"hostname"`
+	Enabled         bool   `json:"enabled"`
+	ManagementMode  string `json:"managementMode"`
+	ManagerID       string `json:"managerId"`
+	ManagerInstance string `json:"managerInstance"`
 }
 
 func newResourceGatewayResource() resource.Resource { return &resourceGatewayResource{} }
@@ -72,16 +71,10 @@ func (r *resourceGatewayResource) Create(ctx context.Context, request resource.C
 	if response.Diagnostics.HasError() {
 		return
 	}
-	var result resourceGatewayAPI
-	if err := r.client.Do(ctx, http.MethodPost, "resource-gateways", resourceGatewayPayload(model), &result); err != nil {
+	if err := r.sync(ctx, http.MethodPost, "resource-gateways", resourceGatewayPayload(model), &model); err != nil {
 		response.Diagnostics.AddError("Create Forge Resource Gateway", err.Error())
 		return
 	}
-	if err := verifyResourceGatewayAuthority(r.client, result); err != nil {
-		response.Diagnostics.AddError("Forge Resource Gateway authority conflict", err.Error())
-		return
-	}
-	refreshResourceGatewayModel(&model, result)
 	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
 }
 
@@ -91,8 +84,7 @@ func (r *resourceGatewayResource) Read(ctx context.Context, request resource.Rea
 	if response.Diagnostics.HasError() {
 		return
 	}
-	var result resourceGatewayAPI
-	err := r.client.Do(ctx, http.MethodGet, "resource-gateways/"+url.PathEscape(model.ID.ValueString()), nil, &result)
+	err := r.sync(ctx, http.MethodGet, "resource-gateways/"+url.PathEscape(model.ID.ValueString()), nil, &model)
 	if IsNotFound(err) {
 		response.State.RemoveResource(ctx)
 		return
@@ -101,11 +93,6 @@ func (r *resourceGatewayResource) Read(ctx context.Context, request resource.Rea
 		response.Diagnostics.AddError("Read Forge Resource Gateway", err.Error())
 		return
 	}
-	if err := verifyResourceGatewayAuthority(r.client, result); err != nil {
-		response.Diagnostics.AddError("Forge Resource Gateway authority conflict", err.Error())
-		return
-	}
-	refreshResourceGatewayModel(&model, result)
 	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
 }
 
@@ -115,17 +102,25 @@ func (r *resourceGatewayResource) Update(ctx context.Context, request resource.U
 	if response.Diagnostics.HasError() {
 		return
 	}
-	var result resourceGatewayAPI
-	if err := r.client.Do(ctx, http.MethodPut, "resource-gateways/"+url.PathEscape(model.ID.ValueString()), resourceGatewayPayload(model), &result); err != nil {
+	if err := r.sync(ctx, http.MethodPut, "resource-gateways/"+url.PathEscape(model.ID.ValueString()), resourceGatewayPayload(model), &model); err != nil {
 		response.Diagnostics.AddError("Update Forge Resource Gateway", err.Error())
 		return
 	}
-	if err := verifyResourceGatewayAuthority(r.client, result); err != nil {
-		response.Diagnostics.AddError("Forge Resource Gateway authority conflict", err.Error())
-		return
-	}
-	refreshResourceGatewayModel(&model, result)
 	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
+}
+
+// sync sends one Resource Gateway request, checks that this Terraform
+// workspace owns the result, and refreshes model from it.
+func (r *resourceGatewayResource) sync(ctx context.Context, method, path string, payload any, model *resourceGatewayModel) error {
+	var result resourceGatewayAPI
+	if err := r.client.Do(ctx, method, path, payload, &result); err != nil {
+		return err
+	}
+	if err := verifyResourceAuthority(r.client, result.ManagementMode, result.ManagerID, result.ManagerInstance); err != nil {
+		return err
+	}
+	refreshResourceGatewayModel(model, result)
+	return nil
 }
 
 func (r *resourceGatewayResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {
@@ -153,25 +148,8 @@ func refreshResourceGatewayModel(model *resourceGatewayModel, result resourceGat
 	model.Hostname = types.StringValue(result.Hostname)
 	model.Enabled = types.BoolValue(result.Enabled)
 	model.ManagementMode = types.StringValue(result.ManagementMode)
-	model.ManagerID = nullableTerraformString(result.ManagerID)
-	model.ManagerInstance = nullableTerraformString(result.ManagerInstance)
-}
-
-func nullableTerraformString(value *string) types.String {
-	if value == nil || *value == "" {
-		return types.StringNull()
-	}
-	return types.StringValue(*value)
-}
-
-func verifyResourceGatewayAuthority(client *Client, result resourceGatewayAPI) error {
-	if result.ManagementMode != "terraform" {
-		return errors.New("the object is not managed by Terraform")
-	}
-	if result.ManagerID == nil || *result.ManagerID != client.managerID || result.ManagerInstance == nil || *result.ManagerInstance != client.managerInstance {
-		return errors.New("the object belongs to a different Terraform manager or workspace")
-	}
-	return nil
+	model.ManagerID = nullableNonEmptyString(result.ManagerID)
+	model.ManagerInstance = nullableNonEmptyString(result.ManagerInstance)
 }
 
 var _ resource.ResourceWithConfigure = (*resourceGatewayResource)(nil)
