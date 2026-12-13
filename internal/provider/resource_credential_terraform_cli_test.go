@@ -23,6 +23,21 @@ func TestTerraformCLIResourceCredentialLifecycle(t *testing.T) {
 	}
 	requireTerraformEphemeralVariables(t, terraform)
 
+	const serviceAccountID = "sa_fixture"
+	type credentialRequest struct {
+		Name       string                           `json:"name"`
+		Secret     string                           `json:"secret"`
+		AssignedTo resourceCredentialAssignmentsAPI `json:"assignedTo"`
+	}
+	readCredential := func(w http.ResponseWriter, r *http.Request) (credentialRequest, bool) {
+		var body credentialRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+			len(body.AssignedTo.ServiceAccounts) != 1 || body.AssignedTo.ServiceAccounts[0] != serviceAccountID {
+			http.Error(w, "expected the fixture service-account assignment", http.StatusBadRequest)
+			return body, false
+		}
+		return body, true
+	}
 	var mu sync.Mutex
 	resourceExists, credentialExists := false, false
 	credentialSecret, credentialName := "", ""
@@ -45,11 +60,10 @@ func TestTerraformCLIResourceCredentialLifecycle(t *testing.T) {
 			resourceExists = false
 			w.WriteHeader(http.StatusNoContent)
 		case request.Method == http.MethodPost && path == "resources/res_1/credentials":
-			var body struct {
-				Name   string `json:"name"`
-				Secret string `json:"secret"`
+			body, ok := readCredential(w, request)
+			if !ok {
+				return
 			}
-			_ = json.NewDecoder(request.Body).Decode(&body)
 			if body.Secret == "" {
 				http.Error(w, `{"error":"secret required"}`, http.StatusBadRequest)
 				return
@@ -57,7 +71,7 @@ func TestTerraformCLIResourceCredentialLifecycle(t *testing.T) {
 			mu.Lock()
 			credentialExists, credentialSecret, credentialName = true, body.Secret, body.Name
 			mu.Unlock()
-			writeAcceptanceCredential(w, credentialName)
+			writeAcceptanceCredential(w, credentialName, serviceAccountID)
 		case request.Method == http.MethodGet && path == "resources/res_1/credentials/cred_1":
 			mu.Lock()
 			exists, name := credentialExists, credentialName
@@ -66,20 +80,19 @@ func TestTerraformCLIResourceCredentialLifecycle(t *testing.T) {
 				http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
 				return
 			}
-			writeAcceptanceCredential(w, name)
+			writeAcceptanceCredential(w, name, serviceAccountID)
 		case request.Method == http.MethodPut && path == "resources/res_1/credentials/cred_1":
-			var body struct {
-				Name   string `json:"name"`
-				Secret string `json:"secret"`
+			body, ok := readCredential(w, request)
+			if !ok {
+				return
 			}
-			_ = json.NewDecoder(request.Body).Decode(&body)
 			mu.Lock()
 			credentialName = body.Name
 			if body.Secret != "" {
 				credentialSecret = body.Secret
 			}
 			mu.Unlock()
-			writeAcceptanceCredential(w, body.Name)
+			writeAcceptanceCredential(w, body.Name, serviceAccountID)
 		case request.Method == http.MethodDelete && path == "resources/res_1/credentials/cred_1":
 			mu.Lock()
 			credentialExists = false
@@ -137,9 +150,10 @@ resource "forge_resource_credential" "database" {
   username = "forge_app"
   secret = var.database_password
   secret_version = %d
+  service_accounts = [%q]
   default = true
 }
-`, server.URL, version)
+`, server.URL, version, serviceAccountID)
 		if err := os.WriteFile(filepath.Join(work, "main.tf"), []byte(hcl), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -200,11 +214,11 @@ func writeAcceptanceResource(w http.ResponseWriter) {
 	_, _ = w.Write([]byte(`{"id":"res_1","organizationId":"org.resources","name":"Production PostgreSQL","protocol":"postgres","upstreamHost":"db.internal.example","upstreamPort":5432,"upstreamTls":true,"enabled":true,"transparentRouting":false,"managementMode":"terraform","managerId":"resource-repository","managerInstance":"acceptance"}`))
 }
 
-func writeAcceptanceCredential(w http.ResponseWriter, name string) {
+func writeAcceptanceCredential(w http.ResponseWriter, name, serviceAccountID string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"id": "cred_1", "organizationId": "org.resources", "resourceId": "res_1", "name": name,
 		"kind": "username_password", "username": "forge_app", "default": true,
-		"assignedTo":     map[string]any{"users": []string{}, "groups": []string{}, "serviceAccounts": []string{}},
+		"assignedTo":     map[string]any{"users": []string{}, "groups": []string{}, "serviceAccounts": []string{serviceAccountID}},
 		"managementMode": "terraform", "managerId": "resource-repository", "managerInstance": "acceptance",
 	})
 }

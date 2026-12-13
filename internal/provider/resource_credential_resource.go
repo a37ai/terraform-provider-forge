@@ -104,12 +104,12 @@ func (r *resourceCredentialResource) Schema(_ context.Context, _ resource.Schema
 		}
 	}
 	response.Schema = schema.Schema{
-		Description: "A credential Forge uses to connect to one Resource. Selection follows service account, user, group, then default precedence. Forge rejects the connection when no assignment or default matches; it never passes caller credentials through to the destination.",
+		Description: "A credential Forge uses to connect to one Resource. Selection follows service account, user, group, then default precedence. Forge rejects the connection when no assignment or default matches.",
 		Attributes: map[string]schema.Attribute{
 			"id":                   schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"resource_id":          schema.StringAttribute{Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}, Description: "Resource that uses this credential."},
 			"name":                 schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 128)}},
-			"kind":                 schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.OneOf("username_password", "bearer_token", "header", "aws_rds_iam", "aws_eks_iam", "oauth2_client_credentials", "oauth2_token_exchange", "none", "ssh_private_key", "ssh_certificate", "aws_iam_role", "gcp_service_account")}, Description: "Authentication method: username/password or RDS IAM for PostgreSQL and MySQL, username/password for Redis and MongoDB, bearer token, header, OAuth, or no upstream sign-in for HTTP, bearer token, EKS IAM, or no upstream sign-in for Kubernetes, a private key or a short-lived certificate from the organization's SSH certificate authority for SSH, an IAM role for AWS, and a service account for Google Cloud. The no-auth kind still requires an identity assignment and Access policy."},
+			"kind":                 schema.StringAttribute{Required: true, Validators: []validator.String{stringvalidator.OneOf("username_password", "bearer_token", "header", "aws_rds_iam", "aws_eks_iam", "oauth2_client_credentials", "oauth2_token_exchange", "none", "passthrough", "ssh_private_key", "ssh_certificate", "aws_iam_role", "gcp_service_account")}, Description: "Authentication method: username/password or RDS IAM for PostgreSQL and MySQL, username/password for Redis and MongoDB, bearer token, header, OAuth, or no upstream sign-in for HTTP, bearer token, EKS IAM, or no upstream sign-in for Kubernetes, a private key or a short-lived certificate from the organization's SSH certificate authority for SSH, an IAM role for AWS, and a service account for Google Cloud. HTTPS also supports client credential passthrough. The no-auth kind still requires an identity assignment and Access policy."},
 			"username":             schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 256)}, Description: "Destination username for username_password or aws_rds_iam."},
 			"header_name":          schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 256)}, Description: "Destination header name for header credentials."},
 			"aws_region":           schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.LengthBetween(1, 32)}, Description: "AWS Region of the RDS or Aurora database or EKS cluster, or the Region for AWS API calls. Uses the Resource Gateway's AWS identity."},
@@ -475,7 +475,7 @@ func knownNonEmpty(value types.String) bool {
 }
 
 func resourceCredentialRequiresSecret(kind string) bool {
-	return kind != "none" && kind != "aws_rds_iam" && kind != "aws_eks_iam" && kind != "oauth2_token_exchange" && kind != "ssh_certificate" && kind != "aws_iam_role" && kind != "gcp_service_account"
+	return kind != "none" && kind != "passthrough" && kind != "aws_rds_iam" && kind != "aws_eks_iam" && kind != "oauth2_token_exchange" && kind != "ssh_certificate" && kind != "aws_iam_role" && kind != "gcp_service_account"
 }
 
 func nullableNonEmptyString(value string) types.String {
