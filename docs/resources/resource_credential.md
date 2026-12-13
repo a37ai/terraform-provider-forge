@@ -16,6 +16,10 @@ Assignments select a credential in service account, user, group, then default
 order. If no assignment or default matches, Forge rejects the connection. It
 does not pass caller credentials through to the destination.
 
+Terraform supports service account, user, and group assignments. Configure Agent
+identity assignments in the Forge Console on PostgreSQL Resources or HTTPS
+Resources with automatic routing.
+
 Terraform 1.11 or newer is required. `secret` is write-only and sensitive, so
 Terraform does not store its planned or state value. Supply it through a
 sensitive ephemeral variable to keep the value out of saved plan configuration
@@ -62,7 +66,11 @@ an EKS access entry or the `aws-auth` ConfigMap. EKS checks the token with STS,
 so no extra IAM permission is needed beyond `sts:AssumeRole` for `aws_role_arn`.
 
 HTTP APIs can use OAuth 2.0 client credentials. The Gateway requests and caches
-a short-lived bearer token only after Resource Policy and approval succeed:
+a short-lived upstream bearer token after Resource Policy allows the operation
+and any required operation approval has been satisfied. Operation approval
+requires a Forge user or service account. HTTPS assignments for Agent
+identities use automatic routing. The Agent runtime approval-grant API applies
+to direct PostgreSQL access.
 
 ```hcl
 variable "orders_client_secret" {
@@ -145,7 +153,7 @@ Import never recovers a secret and initializes `secret_version` at `1`. Leave
 
 ### Required
 
-- `kind` (String) Authentication method: `username_password` or `aws_rds_iam` for PostgreSQL and MySQL, `username_password` for Redis and MongoDB, `bearer_token`, `aws_eks_iam`, or `none` for Kubernetes, `bearer_token`, `header`, `oauth2_client_credentials`, or `oauth2_token_exchange` for HTTP, `ssh_private_key` or `ssh_certificate` for SSH, `aws_iam_role` for AWS, and `gcp_service_account` for Google Cloud.
+- `kind` (String) Authentication method: `username_password` or `aws_rds_iam` for PostgreSQL and MySQL, `username_password` for Redis and MongoDB, `bearer_token`, `aws_eks_iam`, or `none` for Kubernetes, `bearer_token`, `header`, `oauth2_client_credentials`, or `oauth2_token_exchange` for HTTP, `ssh_private_key` or `ssh_certificate` for SSH, `aws_iam_role` for AWS, and `gcp_service_account` for Google Cloud. HTTPS also supports `passthrough`, which forwards the client's `Authorization` header after policy and stores no secret.
 - `name` (String)
 - `resource_id` (String) Resource that uses this credential.
 
