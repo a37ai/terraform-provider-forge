@@ -50,7 +50,7 @@ func testClient(t *testing.T, handler http.HandlerFunc) *Client {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/headless/v1/organizations/org.test/policy-plans/validate" {
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"valid": true, "validationToken": "test-plan-token", "schemaVersion": "forge.policy.families.v1",
+				"valid": true, "validationToken": acceptanceToken(1), "schemaVersion": "forge.policy.families.v1",
 				"compilerFingerprint": "compiler", "expiresAt": time.Now().Add(10 * time.Minute),
 			})
 			return
@@ -287,11 +287,16 @@ func TestContentRegoResourceLowersReadableReferencesAndPinsDigest(t *testing.T) 
 	}
 }
 
-func TestPolicyApplyUsesReviewedPlanValidationToken(t *testing.T) {
+func TestPolicyApplyRefreshesOnlyReviewedPlan(t *testing.T) {
+	reviewed, err := policyBinding(acceptanceToken(1))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var body map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/headless/v1/organizations/org.test/policy-plans/validate" {
-			t.Fatalf("apply revalidated policy plan instead of using the reviewed plan token")
+			_ = json.NewEncoder(w).Encode(map[string]any{"valid": true, "validationToken": acceptanceToken(2), "schemaVersion": "forge.policy.families.v1", "compilerFingerprint": "compiler"})
+			return
 		}
 		if r.Method != http.MethodPut || r.URL.Path != "/api/headless/v1/organizations/org.test/content-policies/p" {
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -299,8 +304,8 @@ func TestPolicyApplyUsesReviewedPlanValidationToken(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if body["validationToken"] != "reviewed-plan-token" {
-			t.Fatalf("validationToken=%v, want reviewed plan token", body["validationToken"])
+		if body["validationToken"] != acceptanceToken(2) {
+			t.Fatalf("validationToken=%v, want refreshed plan token", body["validationToken"])
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"item": map[string]any{"id": "p", "currentRevision": 2, "definitionSha256": "server", "definition": body["definition"], "sourceRef": body["sourceRef"]}})
@@ -332,7 +337,14 @@ func TestPolicyApplyUsesReviewedPlanValidationToken(t *testing.T) {
 		Action:                types.StringValue("block"),
 		Conditions:            dynamicFromGo(map[string]any{"field": "request.prompt", "op": "contains", "value": "secret"}, &diagnostics),
 		CurrentRevision:       types.Int64Value(1),
-		ValidationToken:       types.StringValue("reviewed-plan-token"),
+		ValidationToken:       types.StringValue(reviewed),
+	}
+	drifted := m
+	drifted.ValidationToken = types.StringValue("v1:other-scope")
+	var rejected diag.Diagnostics
+	resource.apply(context.Background(), drifted, 1, &rejected, func(regoPolicyModel) { t.Fatal("wrote drifted policy") })
+	if !rejected.HasError() || body != nil {
+		t.Fatal("drift must fail before PUT")
 	}
 	resource.apply(context.Background(), m, 1, &diagnostics, func(value regoPolicyModel) { m = value })
 	if diagnostics.HasError() {

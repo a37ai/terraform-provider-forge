@@ -76,7 +76,7 @@ func TestTerraformCLIFullLifecycle(t *testing.T) {
 				return
 			}
 			planCalls++
-			_, _ = w.Write([]byte(`{"valid":true,"validationToken":"plan-stable","schemaVersion":"forge.policy.families.v1","compilerFingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`))
+			_, _ = fmt.Fprintf(w, `{"valid":true,"validationToken":%q,"schemaVersion":"forge.policy.families.v1","compilerFingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, acceptanceToken(planCalls))
 		case (r.Method == http.MethodPost && path == "content-policies") || (r.Method == http.MethodPut && path == "content-policies/acceptance-policy"):
 			var body struct {
 				Definition       map[string]any `json:"definition"`
@@ -84,12 +84,12 @@ func TestTerraformCLIFullLifecycle(t *testing.T) {
 				ExpectedRevision int64          `json:"expectedRevision"`
 				ValidationToken  string         `json:"validationToken"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !strings.HasPrefix(body.ValidationToken, "plan-") {
+			mu.Lock()
+			defer mu.Unlock()
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ValidationToken != acceptanceToken(planCalls) {
 				http.Error(w, `{"error":"missing authoritative plan binding"}`, http.StatusConflict)
 				return
 			}
-			mu.Lock()
-			defer mu.Unlock()
 			if (policy == nil && body.ExpectedRevision != 0) || (policy != nil && body.ExpectedRevision != policy.Revision) {
 				http.Error(w, `{"error":"stale apply"}`, http.StatusConflict)
 				return
@@ -231,7 +231,7 @@ func TestTerraformCLIAllPolicySchemas(t *testing.T) {
 			digest := sha256.Sum256([]byte(body.Module))
 			_, _ = fmt.Fprintf(w, `{"valid":true,"languageVersion":"forge.rego.v1","sourceSha256":"%x","compilerFingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","diagnostics":[]}`, digest)
 		case r.Method == http.MethodPost && path == "policy-plans/validate":
-			_, _ = w.Write([]byte(`{"valid":true,"validationToken":"all-policy-schemas-plan-token","schemaVersion":"forge.policy.families.v1","compilerFingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`))
+			_, _ = fmt.Fprintf(w, `{"valid":true,"validationToken":%q,"schemaVersion":"forge.policy.families.v1","compilerFingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, acceptanceToken(1))
 		case r.Method == http.MethodGet && path == "policy-authority/console-owned-policy":
 			mu.Lock()
 			defer mu.Unlock()
@@ -826,4 +826,11 @@ func repositoryRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return root
+}
+
+// Each validation simulates a different expiration bucket. The write must
+// present the latest authorization, even for an older saved plan.
+func acceptanceToken(bucket int) string {
+	claims := fmt.Sprintf(`{"v":"forge.terraform.policy-plan.v1","org":"org","family":"content","policy":"p","revision":1,"manager":"mgr","instance":"inst","principal":"acceptance","definitionSha256":"resolved","sourceRefSha256":"refs","schemaVersion":"schema","compilerFingerprint":"compiler","expiresAt":%d}`, 1800000000+bucket*60)
+	return base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".signature"
 }

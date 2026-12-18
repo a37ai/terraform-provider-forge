@@ -260,6 +260,13 @@ and enforcement surfaces before Terraform can apply a mutation. A validation
 error therefore means the proposed policy is not executable on the selected
 surface; correct the policy instead of bypassing the plan.
 
+Saved plans for Content, Access, Resource, MCP ACL and skill ACL policies
+retain a fingerprint of the validated scope, definition, manager, revision
+and compiler. Apply obtains a current authorization for those same inputs.
+A delay in review alone does not invalidate the plan. If a policy changed,
+a selector resolved differently or the managing identity changed, refresh
+and review a new plan. Never edit the computed `validation_token` field.
+
 Import is supported for Resources, Resource Gateways, Resource credentials, Content policies,
 Access policies, MCP ACLs, skill ACLs, LLM Gateway access profiles, and
 policy-authority bindings:

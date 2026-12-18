@@ -152,7 +152,7 @@ func (r *regoPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 		"remediation_target": schema.StringAttribute{Optional: true},
 		"current_revision":   schema.Int64Attribute{Computed: true},
 		"definition_sha256":  schema.StringAttribute{Computed: true},
-		"validation_token":   schema.StringAttribute{Computed: true, Sensitive: true, Description: "Short-lived server plan binding. Managed internally by the provider and never authored."},
+		"validation_token":   schema.StringAttribute{Computed: true, Sensitive: true, Description: "Stable fingerprint of the reviewed policy and its resolved scope. Managed internally by the provider."},
 		"module_sha256":      schema.StringAttribute{Computed: true},
 	}
 	switch r.family {
@@ -264,7 +264,12 @@ func (r *regoPolicyResource) ModifyPlan(ctx context.Context, request resource.Mo
 		response.Diagnostics.AddError("Forge Rego plan validation failed", err.Error())
 		return
 	}
-	response.Diagnostics.Append(response.Plan.SetAttribute(ctx, path.Root("validation_token"), validation.ValidationToken)...)
+	binding, err := policyBinding(validation.ValidationToken)
+	if err != nil {
+		response.Diagnostics.AddError("Validate Forge policy binding", err.Error())
+		return
+	}
+	response.Diagnostics.Append(response.Plan.SetAttribute(ctx, path.Root("validation_token"), binding)...)
 }
 
 func setContainsUnknown(value types.Set) bool {
@@ -466,14 +471,10 @@ func (r *regoPolicyResource) apply(ctx context.Context, m regoPolicyModel, revis
 	if diagnostics.HasError() {
 		return
 	}
-	validationToken := m.ValidationToken.ValueString()
-	if validationToken == "" {
-		validation, err := r.client.ValidatePolicyPlan(ctx, r.family, definition, sourceRef, revision)
-		if err != nil {
-			diagnostics.AddError("Refresh Forge policy plan validation", err.Error())
-			return
-		}
-		validationToken = validation.ValidationToken
+	validationToken, err := r.client.reviewedPolicyToken(ctx, r.family, definition, sourceRef, revision, m.ValidationToken.ValueString())
+	if err != nil {
+		diagnostics.AddError("Refresh Forge policy plan validation", err.Error())
+		return
 	}
 	body := map[string]any{"definition": definition, "expectedRevision": revision, "sourceRef": sourceRef, "validationToken": validationToken}
 	method, target := http.MethodPost, r.path

@@ -65,4 +65,4 @@ A Forge Content policy using native conditions or a `forge.rego.v1` match module
 - `current_revision` (Number)
 - `definition_sha256` (String)
 - `module_sha256` (String)
-- `validation_token` (String, Sensitive) Short-lived server plan binding. Managed internally by the provider and never authored.
+- `validation_token` (String, Sensitive) Stable fingerprint of the reviewed policy and its resolved scope. Managed internally by the provider.
