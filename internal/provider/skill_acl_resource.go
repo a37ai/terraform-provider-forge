@@ -105,7 +105,12 @@ func (r *skillACLResource) ModifyPlan(ctx context.Context, q resource.ModifyPlan
 		p.Diagnostics.AddError("Forge skill ACL plan validation failed", err.Error())
 		return
 	}
-	p.Diagnostics.Append(p.Plan.SetAttribute(ctx, path.Root("validation_token"), validation.ValidationToken)...)
+	binding, err := policyBinding(validation.ValidationToken)
+	if err != nil {
+		p.Diagnostics.AddError("Validate Forge policy binding", err.Error())
+		return
+	}
+	p.Diagnostics.Append(p.Plan.SetAttribute(ctx, path.Root("validation_token"), binding)...)
 }
 func (r *skillACLResource) Create(ctx context.Context, q resource.CreateRequest, p *resource.CreateResponse) {
 	var m skillACLModel
@@ -178,14 +183,10 @@ func (r *skillACLResource) apply(ctx context.Context, m skillACLModel, rev int64
 	if d.HasError() {
 		return
 	}
-	validationToken := m.ValidationToken.ValueString()
-	if validationToken == "" {
-		validation, err := r.client.ValidatePolicyPlan(ctx, "skill_acl", definition, sourceRef, rev)
-		if err != nil {
-			d.AddError("Refresh Forge skill ACL plan validation", err.Error())
-			return
-		}
-		validationToken = validation.ValidationToken
+	validationToken, err := r.client.reviewedPolicyToken(ctx, "skill_acl", definition, sourceRef, rev, m.ValidationToken.ValueString())
+	if err != nil {
+		d.AddError("Refresh Forge policy plan validation", err.Error())
+		return
 	}
 	body := map[string]any{"definition": definition, "expectedRevision": rev, "sourceRef": sourceRef, "validationToken": validationToken}
 	method, target := http.MethodPost, "skill-acls"

@@ -52,4 +52,4 @@ A Forge access policy using forge.rego.v1 match logic.
 - `definition_sha256` (String)
 - `id` (String) The ID of this resource.
 - `module_sha256` (String)
-- `validation_token` (String, Sensitive) Short-lived server plan binding. Managed internally by the provider and never authored.
+- `validation_token` (String, Sensitive) Stable fingerprint of the reviewed policy and its resolved scope. Managed internally by the provider.

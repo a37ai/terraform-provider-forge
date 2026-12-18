@@ -94,7 +94,12 @@ func (r *mcpACLResource) ModifyPlan(ctx context.Context, q resource.ModifyPlanRe
 		p.Diagnostics.AddError("Forge MCP ACL plan validation failed", err.Error())
 		return
 	}
-	p.Diagnostics.Append(p.Plan.SetAttribute(ctx, path.Root("validation_token"), validation.ValidationToken)...)
+	binding, err := policyBinding(validation.ValidationToken)
+	if err != nil {
+		p.Diagnostics.AddError("Validate Forge policy binding", err.Error())
+		return
+	}
+	p.Diagnostics.Append(p.Plan.SetAttribute(ctx, path.Root("validation_token"), binding)...)
 }
 func (r *mcpACLResource) Create(ctx context.Context, q resource.CreateRequest, p *resource.CreateResponse) {
 	var m mcpACLModel
@@ -181,14 +186,10 @@ func (r *mcpACLResource) apply(ctx context.Context, m mcpACLModel, rev int64, d 
 	if d.HasError() {
 		return
 	}
-	validationToken := m.ValidationToken.ValueString()
-	if validationToken == "" {
-		validation, err := r.client.ValidatePolicyPlan(ctx, "content", def, sourceRef, rev)
-		if err != nil {
-			d.AddError("Refresh Forge MCP ACL plan validation", err.Error())
-			return
-		}
-		validationToken = validation.ValidationToken
+	validationToken, err := r.client.reviewedPolicyToken(ctx, "content", def, sourceRef, rev, m.ValidationToken.ValueString())
+	if err != nil {
+		d.AddError("Refresh Forge policy plan validation", err.Error())
+		return
 	}
 	body := map[string]any{"definition": def, "expectedRevision": rev, "sourceRef": sourceRef, "validationToken": validationToken}
 	method, target := http.MethodPost, "content-policies"
