@@ -21,7 +21,7 @@ var canonicalAccessApprovalModes = []string{"admin_approval", "self_serve"}
 
 var canonicalContentEvaluationPoints = []string{"prompt", "pre_tool", "post_tool"}
 
-var canonicalConditionOperators = []string{"eq", "neq", "in", "not_in", "contains", "contains_any", "contains_all", "starts_with", "ends_with", "matches", "has_payment_card", "host_eq", "host_in_domain", "gt", "gte", "lt", "lte", "exists"}
+var canonicalConditionOperators = []string{"eq", "neq", "in", "not_in", "contains", "contains_any", "contains_all", "starts_with", "ends_with", "matches", "has_payment_card", "matches_detector", "host_eq", "host_in_domain", "gt", "gte", "lt", "lte", "exists"}
 
 var canonicalCountOperators = []string{"eq", "gt", "gte", "lt", "lte"}
 
@@ -29,7 +29,7 @@ var canonicalContentFields = []string{"identity.user_id", "identity.group_ids", 
 
 var canonicalAccessFields = []string{"identity.user_id", "identity.group_ids", "device.id", "device.platform", "product.id", "provider.id", "destination.domain", "destination.ip", "destination.port", "destination.protocol", "process.id", "process.entrypoint_id", "process.name", "process.path", "process.local_port", "browser.extension_id", "browser.extension_identity_id", "browser.extension_surface", "browser.account_id", "browser.account_domain", "browser.account_state", "browser.account_truth_state", "classification.state", "route.posture", "account.posture", "account.access_state", "account.profile_id", "control.path_kind", "source.family", "source.capability", "source.health_state", "local_model.governance_state", "local_model.proof_level", "local_model.name"}
 
-var canonicalResourceFields = []string{"identity.user_id", "identity.group_ids", "identity.service_account_id", "identity.agent_id", "device.id", "product.id", "process.id", "destination.domain", "resource.id", "resource.protocol", "request.http.method", "request.http.path", "request.http.content_type", "request.aws.service", "request.aws.action", "request.aws.region", "request.aws.resources", "request.gcp.service", "request.gcp.method", "request.gcp.resources", "request.postgres.database", "request.postgres.user", "request.postgres.command", "request.postgres.schemas", "request.postgres.tables", "request.postgres.fingerprint", "request.mysql.database", "request.mysql.user", "request.mysql.command", "request.mysql.tables", "request.mysql.fingerprint", "request.redis.user", "request.redis.database", "request.redis.command", "request.mongodb.database", "request.mongodb.user", "request.mongodb.command", "request.mongodb.collections", "request.kubernetes.verb", "request.kubernetes.api_group", "request.kubernetes.resource", "request.kubernetes.subresource", "request.kubernetes.namespace", "request.kubernetes.name", "request.kubernetes.container", "request.kubernetes.command", "request.ssh.user", "request.ssh.operation", "request.ssh.command", "request.ssh.forward_host", "request.ssh.forward_port"}
+var canonicalResourceFields = []string{"identity.user_id", "identity.group_ids", "identity.service_account_id", "identity.agent_id", "device.id", "product.id", "process.id", "destination.domain", "resource.id", "resource.protocol", "request.http.method", "request.http.path", "request.http.content_type", "request.http.graphql_mutations", "request.aws.service", "request.aws.action", "request.aws.region", "request.aws.resources", "request.gcp.service", "request.gcp.method", "request.gcp.resources", "request.postgres.database", "request.postgres.user", "request.postgres.command", "request.postgres.schemas", "request.postgres.tables", "request.postgres.fingerprint", "request.mysql.database", "request.mysql.user", "request.mysql.command", "request.mysql.tables", "request.mysql.fingerprint", "request.redis.user", "request.redis.database", "request.redis.command", "request.mongodb.database", "request.mongodb.user", "request.mongodb.command", "request.mongodb.collections", "request.kubernetes.verb", "request.kubernetes.api_group", "request.kubernetes.resource", "request.kubernetes.subresource", "request.kubernetes.namespace", "request.kubernetes.name", "request.kubernetes.container", "request.kubernetes.command", "request.ssh.user", "request.ssh.operation", "request.ssh.command", "request.ssh.forward_host", "request.ssh.forward_port"}
 
 var canonicalConditionKinds = []string{"predicate", "all", "any", "not", "has_prior_event", "has_event_sequence", "event_count", "prior_distinct_values"}
 
@@ -146,6 +146,7 @@ var canonicalResourceFieldTypes = map[string]string{"destination.domain": "strin
 	"request.gcp.resources":          "string_set",
 	"request.gcp.service":            "string",
 	"request.http.content_type":      "string",
+	"request.http.graphql_mutations": "string_set",
 	"request.http.method":            "string",
 	"request.http.path":              "string",
 	"request.kubernetes.api_group":   "string",
