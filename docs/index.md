@@ -11,6 +11,8 @@ Read-only data sources resolve customer-visible users, groups, agents, AI
 products, integrations, registry objects, and gateway providers without making
 customers copy opaque Forge IDs.
 
+Use version 0.10.0 for the Resource protocols and credential assignments described here. After upgrading, review the lock file and create a new plan.
+
 ## Configure the provider
 
 1. In Forge Console, open **Settings → Access tokens → New service account**.
@@ -41,11 +43,10 @@ scope is intentionally separate from policy management.
 
 - `forge_content_policy`, `forge_access_policy`, and `forge_resource_policy`
   manage typed native or `forge.rego.v1` policies.
-- `forge_resource` manages an HTTP, PostgreSQL, MySQL, Redis, or MongoDB destination.
+- `forge_resource` manages destinations for HTTP/HTTPS, PostgreSQL, MySQL, Redis, MongoDB, Kubernetes, SSH, AWS, and Google Cloud.
 - `forge_resource_gateway` manages the customer-deployed runtime used for
   direct and automatic Resource access.
-  Its deployment credential is created in Console and never enters Terraform
-  state.
+  Use the Console or a separate setup job to obtain deployment credentials. Keep them out of Terraform state.
 - `forge_resource_credential` manages how Forge authenticates to that
   destination. Its `secret` requires Terraform 1.11 or newer; supply it through
   an ephemeral, sensitive variable to keep it out of saved plans and state.

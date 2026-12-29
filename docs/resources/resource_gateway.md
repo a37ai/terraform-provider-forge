@@ -38,6 +38,8 @@ output "gateway_id" {
 
 ## Deploy after Terraform apply
 
+With provider 0.10.0, Terraform manages the Gateway configuration. The deployment job handles credentials. A successful apply alone does not establish a live connection.
+
 1. Apply the durable configuration, then pass the Gateway ID to a separate
    deployment job. The job calls
    `POST /api/headless/v1/organizations/{organizationId}/resource-gateways/{gatewayId}/setup`

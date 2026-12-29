@@ -7,6 +7,8 @@ description: |-
 
 # forge_mcp_server_tool_change_mode (Resource)
 
+For Registry installs, use Forge provider 0.10.0 or later. Version 0.8.0 lacks this resource.
+
 Override, for one existing MCP Registry gateway server, what happens when the
 server changes a tool's description, input or output schema, or annotations.
 Without this resource the server uses the organization default from

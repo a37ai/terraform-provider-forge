@@ -7,18 +7,11 @@ description: |-
 
 # forge_resource_credential (Resource)
 
-A credential Forge uses to connect to one HTTP, PostgreSQL, MySQL, Redis, or
-MongoDB Resource. Forge keeps stored credential material server-side; clients and
-managed devices never receive it. The Resource must be assigned to a Resource
-Gateway before the credential can be used for routed traffic.
+Provider 0.10.0 manages destination credentials for HTTP/HTTPS, PostgreSQL, MySQL, Redis, MongoDB, Kubernetes, SSH, AWS, and Google Cloud. Assign the Resource to a Gateway before routing traffic. Forge keeps stored secrets on the server.
 
-Assignments select a credential in service account, user, group, then default
-order. If no assignment or default matches, Forge rejects the connection. It
-does not pass caller credentials through to the destination.
+Forge checks for an exact service account, an exact user, one matching group, then a default credential. If no assignment applies, Forge rejects the connection. Only an explicit HTTPS `passthrough` credential forwards the client’s Authorization header.
 
-Terraform supports service account, user, and group assignments. Configure Agent
-identity assignments in the Forge Console on PostgreSQL Resources or HTTPS
-Resources with automatic routing.
+For a Forge agent, set `agent_identities` to the agent IDs. Agents require an explicit assignment on a PostgreSQL Resource or an HTTPS Resource with automatic routing. A default credential does not grant an agent access.
 
 Terraform 1.11 or newer is required. `secret` is write-only and sensitive, so
 Terraform does not store its planned or state value. Supply it through a
@@ -67,8 +60,7 @@ so no extra IAM permission is needed beyond `sts:AssumeRole` for `aws_role_arn`.
 
 HTTP APIs can use OAuth 2.0 client credentials. The Gateway requests and caches
 a short-lived upstream bearer token after Resource Policy allows the operation
-and any required operation approval has been satisfied. Operation approval
-requires a Forge user or service account. HTTPS assignments for Agent
+and any required operation approval has been satisfied. For unattended agents, use administrator approval and retry from the same run with the same credential. HTTPS assignments for Agent
 identities use automatic routing. The Agent runtime approval-grant API applies
 to direct PostgreSQL access.
 
@@ -153,7 +145,7 @@ Import never recovers a secret and initializes `secret_version` at `1`. Leave
 
 ### Required
 
-- `kind` (String) Authentication method: `username_password` or `aws_rds_iam` for PostgreSQL and MySQL, `username_password` for Redis and MongoDB, `bearer_token`, `aws_eks_iam`, or `none` for Kubernetes, `bearer_token`, `header`, `oauth2_client_credentials`, or `oauth2_token_exchange` for HTTP, `ssh_private_key` or `ssh_certificate` for SSH, `aws_iam_role` for AWS, and `gcp_service_account` for Google Cloud. HTTPS also supports `passthrough`, which forwards the client's `Authorization` header after policy and stores no secret.
+- `kind` (String) Authentication method: `username_password` or `aws_rds_iam` for PostgreSQL and MySQL, `username_password` for Redis and MongoDB, `bearer_token`, `aws_eks_iam`, or `none` for Kubernetes, `bearer_token`, `header`, `oauth2_client_credentials`, `oauth2_token_exchange`, or `none` for HTTP, `ssh_private_key` or `ssh_certificate` for SSH, `aws_iam_role` for AWS, and `gcp_service_account` for Google Cloud. HTTPS also supports `passthrough`, which forwards the client's `Authorization` header after policy and stores no secret.
 - `name` (String)
 - `resource_id` (String) Resource that uses this credential.
 

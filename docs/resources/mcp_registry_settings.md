@@ -7,6 +7,8 @@ description: |-
 
 # forge_mcp_registry_settings (Resource)
 
+For Registry installs, use Forge provider 0.10.0 or later. Version 0.8.0 lacks this resource.
+
 Manage organization-wide MCP Registry settings. Declare at most one per
 organization.
 
