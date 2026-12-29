@@ -11,7 +11,7 @@ terraform {
   required_providers {
     forge = {
       source  = "a37ai/forge"
-      version = "~> 0.4.0"
+      version = "~> 0.10.0"
     }
   }
 }
@@ -198,8 +198,7 @@ posture, structured notifications, approval mode, and trigger-bound remediation
 authorizations. Access policies use `approval_mode = "admin_approval"` or
 `"self_serve"`; endpoint-route approval is route-scoped rather than a Forge
 agent session or single invocation. Resource policies use authenticated users,
-groups, devices, service accounts, and Resources with HTTP, PostgreSQL, MySQL,
-and Redis request fields, an optional customer-facing denial message, and
+groups, devices, service accounts, and Resources with protocol-specific conditions, an optional customer-facing denial message, and
 `enforce` or `monitor` mode.
 For Resource data actions, `data_target` selects `http_request_body`,
 `http_response_body`, `postgres_result`, or `mysql_result`. Redaction and

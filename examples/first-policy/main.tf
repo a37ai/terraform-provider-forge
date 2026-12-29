@@ -4,7 +4,7 @@ terraform {
   required_providers {
     forge = {
       source  = "a37ai/forge"
-      version = "~> 0.4.0"
+      version = "~> 0.10.0"
     }
   }
 }

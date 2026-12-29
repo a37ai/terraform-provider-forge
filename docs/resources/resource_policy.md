@@ -8,12 +8,7 @@ description: |-
 
 # forge_resource_policy (Resource)
 
-A Resource policy controls authenticated HTTP/HTTPS, PostgreSQL, MySQL, and
-Redis operations without mixing Resource fields into Access or Content
-policies. HTTP bodies and PostgreSQL/MySQL results support typed transformations;
-Redis policies match command metadata and can allow, block, or require approval,
-with `enforcement = "monitor"` available to observe matches without enforcing the
-outcome.
+Provider 0.10.0 supports policies for HTTP/HTTPS, PostgreSQL, MySQL, Redis, MongoDB, Kubernetes, SSH, AWS, and Google Cloud. Choose conditions for the destination protocol. For example, match a GraphQL mutation on an HTTP Resource or a command on a Redis Resource. Only HTTP bodies and PostgreSQL or MySQL results support data transformations. Set `enforcement = "monitor"` to observe matches before enforcing a policy.
 
 ```hcl
 resource "forge_resource_policy" "protect_customer_results" {
