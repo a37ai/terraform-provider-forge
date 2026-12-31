@@ -34,6 +34,7 @@ func TestProviderRegistersGatewayIdentityResources(t *testing.T) {
 	}
 	for _, name := range []string{
 		"forge_resource_policy",
+		"forge_natural_policy",
 		"forge_resource",
 		"forge_resource_gateway",
 		"forge_resource_credential",

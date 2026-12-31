@@ -500,14 +500,7 @@ func (r *regoPolicyResource) apply(ctx context.Context, m regoPolicyModel, revis
 }
 
 func (r *regoPolicyResource) buildMutation(ctx context.Context, m regoPolicyModel, validateRego bool, diagnostics *diag.Diagnostics) (map[string]any, map[string]any) {
-	toStrings := func(set types.Set) []string {
-		out := make([]string, 0)
-		if set.IsNull() || set.IsUnknown() || set.ElementType(ctx) == nil {
-			return out
-		}
-		diagnostics.Append(set.ElementsAs(ctx, &out, false)...)
-		return out
-	}
+	toStrings := func(set types.Set) []string { return policyStringSet(ctx, diagnostics, set) }
 	userSelectors := qualifiedSelectorValues(ctx, m.Users, m.UserDirectoryIDs, "user", diagnostics)
 	groupSelectors := qualifiedSelectorValues(ctx, m.Groups, m.GroupDirectoryIDs, "group", diagnostics)
 	users, groups := toStrings(m.Users), toStrings(m.Groups)
@@ -733,3 +726,12 @@ func firstNonEmptyTerraformString(values ...string) string {
 var _ resource.ResourceWithConfigure = (*regoPolicyResource)(nil)
 var _ resource.ResourceWithImportState = (*regoPolicyResource)(nil)
 var _ resource.ResourceWithModifyPlan = (*regoPolicyResource)(nil)
+
+func policyStringSet(ctx context.Context, diagnostics *diag.Diagnostics, set types.Set) []string {
+	out := make([]string, 0)
+	if set.IsNull() || set.IsUnknown() || set.ElementType(ctx) == nil {
+		return out
+	}
+	diagnostics.Append(set.ElementsAs(ctx, &out, false)...)
+	return out
+}
